@@ -1,6 +1,7 @@
 // Lê o payload de webhook do WhatsApp (formato da Cloud API, que a 360dialog
-// repassa igual) e devolve uma linha por acontecimento, para o teste de
-// coexistência. Não depende de Supabase: testável com `deno test`.
+// repassa igual) e devolve uma linha por acontecimento. Serve ao registro do
+// teste de coexistência (whatsapp_webhook_log) e ao espelho das conversas
+// (whatsapp_mensagens). Não depende de Supabase: testável com `deno test`.
 
 export type Autor = 'cliente' | 'equipe_app' | 'sistema' | 'desconhecido'
 
@@ -14,6 +15,26 @@ export interface Acontecimento {
   texto: string | null
   enviada_em: string | null // ISO
   phone_number_id: string | null
+  /** Nome do perfil do cliente no WhatsApp (só em mensagens recebidas) */
+  nome_contato: string | null
+  /** Id da mídia na Meta (áudio, foto, vídeo, documento, figurinha) */
+  midia_id: string | null
+  /** A mensagem como veio, para o campo raw do espelho */
+  bruto: Json | null
+}
+
+/** Colunas de whatsapp_webhook_log */
+export interface LinhaLog {
+  campo: string
+  tipo: string
+  autor: Autor
+  wa_message_id: string | null
+  de: string | null
+  para: string | null
+  texto: string | null
+  enviada_em: string | null
+  phone_number_id: string | null
+  payload: Json
 }
 
 // deno-lint-ignore no-explicit-any
@@ -35,6 +56,20 @@ const textoDe = (m: Json): string | null =>
   m?.reaction?.emoji ??
   null
 
+const midiaDe = (m: Json): string | null => {
+  const id = m?.type ? m?.[m.type]?.id : null
+  return typeof id === 'string' ? id : null
+}
+
+/** Nome do perfil de quem mandou, pela lista contacts do mesmo webhook */
+const nomeDe = (contatos: Json[], waId: unknown): string | null => {
+  const c = contatos.find((x) => x?.wa_id === waId) ?? (contatos.length === 1 ? contatos[0] : null)
+  const nome = c?.profile?.name
+  return typeof nome === 'string' && nome.trim() ? nome.trim() : null
+}
+
+const semExtras = { nome_contato: null, midia_id: null, bruto: null }
+
 export function lerWebhook(payload: Json): Acontecimento[] {
   const saida: Acontecimento[] = []
   const entradas: Json[] = Array.isArray(payload?.entry) ? payload.entry : []
@@ -46,6 +81,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
       const v: Json = mudanca?.value ?? {}
       const phone_number_id: string | null = v?.metadata?.phone_number_id ?? null
       const base = { campo, phone_number_id }
+      const contatos: Json[] = Array.isArray(v?.contacts) ? v.contacts : []
 
       // Mensagem do cliente para a loja
       for (const m of v?.messages ?? []) {
@@ -58,6 +94,9 @@ export function lerWebhook(payload: Json): Acontecimento[] {
           para: v?.metadata?.display_phone_number ?? null,
           texto: textoDe(m),
           enviada_em: quando(m?.timestamp),
+          nome_contato: nomeDe(contatos, m?.from),
+          midia_id: midiaDe(m),
+          bruto: m ?? null,
         })
       }
 
@@ -72,6 +111,9 @@ export function lerWebhook(payload: Json): Acontecimento[] {
           para: m?.to ?? null,
           texto: textoDe(m),
           enviada_em: quando(m?.timestamp),
+          nome_contato: null,
+          midia_id: midiaDe(m),
+          bruto: m ?? null,
         })
       }
 
@@ -79,6 +121,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
       for (const s of v?.statuses ?? []) {
         saida.push({
           ...base,
+          ...semExtras,
           tipo: `status:${s?.status ?? '?'}`,
           autor: 'sistema',
           wa_message_id: s?.id ?? null,
@@ -95,6 +138,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
         const total = threads.reduce((n, t) => n + (t?.messages?.length ?? 0), 0)
         saida.push({
           ...base,
+          ...semExtras,
           tipo: 'historico',
           autor: 'sistema',
           wa_message_id: null,
@@ -109,6 +153,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
       for (const c of v?.state_sync ?? []) {
         saida.push({
           ...base,
+          ...semExtras,
           tipo: `contato:${c?.action ?? c?.type ?? '?'}`,
           autor: 'sistema',
           wa_message_id: null,
@@ -123,6 +168,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
       for (const e of v?.errors ?? []) {
         saida.push({
           ...base,
+          ...semExtras,
           tipo: `erro:${e?.code ?? '?'}`,
           autor: 'sistema',
           wa_message_id: null,
@@ -139,6 +185,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
       if (desconhecido || Object.keys(v).length === 0) {
         saida.push({
           ...base,
+          ...semExtras,
           tipo: 'outro',
           autor: 'desconhecido',
           wa_message_id: null,
@@ -151,6 +198,22 @@ export function lerWebhook(payload: Json): Acontecimento[] {
     }
   }
   return saida
+}
+
+/** Linha de whatsapp_webhook_log (só as colunas da tabela) */
+export function linhaDeLog(a: Acontecimento, payload: Json): LinhaLog {
+  return {
+    campo: a.campo,
+    tipo: a.tipo,
+    autor: a.autor,
+    wa_message_id: a.wa_message_id,
+    de: a.de,
+    para: a.para,
+    texto: a.texto,
+    enviada_em: a.enviada_em,
+    phone_number_id: a.phone_number_id,
+    payload,
+  }
 }
 
 /** Compara dois textos em tempo constante (para senha e assinatura). */

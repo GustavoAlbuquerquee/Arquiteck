@@ -3,7 +3,8 @@
 Objetivo: em 1 semana, no **número secundário** da Primor, descobrir se a integração oficial (coexistência via 360dialog)
 atende a loja **antes** de mexer no número principal. Ver `ARQUITETURA-WHATSAPP-IA.md`.
 
-Nada disso mexe no board. A função `wa-webhook` só grava o que chega na tabela `whatsapp_webhook_log`.
+Nada disso mexe no board: a função `wa-webhook` grava o que chega na tabela `whatsapp_webhook_log` e só leva
+mensagens para o board quando o número estiver cadastrado em `whatsapp_contas` (fase 2, fim deste arquivo).
 
 ## Perguntas que o teste responde
 
@@ -99,3 +100,48 @@ Desconectar o número secundário da 360dialog se não for usado (no app: Config
 drop view if exists public.whatsapp_teste_resumo;
 drop table if exists public.whatsapp_webhook_log;
 ```
+Pode apagar mesmo com o espelho (fase 2) ligado: sem a tabela, a função só deixa de registrar o log.
+
+## Fase 2: espelho no board
+
+A partir da migração `20261103120000_whatsapp_espelho.sql`, a mesma função `wa-webhook`, além do log acima,
+leva para o board as mensagens dos números **cadastrados e ativos** em `whatsapp_contas`:
+
+- mensagem do cliente → conversa no card, "Último contato do cliente", evento `mensagem` (origem WhatsApp);
+  número novo vira card em **Novo contato**;
+- resposta da equipe pelo app (celular ou Web, se o teste mostrar que gera echo) → conversa no card,
+  "Nosso último contato" (o relógio "Precisa responder" para sozinho), evento `resposta`;
+- status, histórico e contatos continuam só no log. **Nada é enviado ao cliente.**
+
+Número que não está em `whatsapp_contas` continua só no log, como no teste.
+
+Cadastrar o número (SQL Editor, quando ele for conectado; o `phone_number_id` aparece no painel da 360dialog
+e no campo `phone_number_id` da Consulta B):
+```sql
+insert into public.whatsapp_contas (tenant_id, phone_number_id, waba_id, provedor)
+values ('<id da empresa em tenants>', '<phone_number_id>', '<waba_id>', '360dialog');
+```
+Desligar o espelho sem desconectar o número: `update public.whatsapp_contas set ativo = false where phone_number_id = '...';`
+
+### Simulador
+
+`supabase/functions/wa-webhook/simular.ts` manda para a função uma conversa curta, no formato da Meta:
+cliente novo manda "oi", a equipe responde pelo app (echo), o cliente manda um áudio e o primeiro webhook é
+reenviado igual (não pode duplicar). Ele não é publicado com a função.
+
+1. No banco de **teste/preview** (nunca no de produção com clientes reais), cadastre um número de mentira:
+   ```sql
+   insert into public.whatsapp_contas (tenant_id, phone_number_id) values ('<id da empresa de teste>', 'SIMULADOR');
+   ```
+2. Rode (Git Bash, na pasta do projeto):
+   ```bash
+   # função local: npx supabase functions serve wa-webhook --no-verify-jwt
+   deno run --allow-net --allow-env supabase/functions/wa-webhook/simular.ts \
+     --url http://localhost:54321/functions/v1/wa-webhook --token <WA_WEBHOOK_TOKEN> --pnid SIMULADOR
+   ```
+   Para um endereço que não é `localhost` (preview), acrescente `--remoto`. Opções: `--cliente 5531...`
+   (padrão: um número aleatório 55 31 9xxxx-xxxx), `--hmac <META_APP_SECRET>` no lugar do token.
+3. Esperado: 4 respostas `200 ok`, um card "Cliente Simulado" em **Novo contato** com a conversa (oi, resposta,
+   áudio) e 3 linhas em `whatsapp_mensagens`. O script imprime a consulta de conferência e o `delete` que apaga o
+   cliente simulado (o card, os eventos e as mensagens vão junto). Depois, apague o número de mentira:
+   `delete from public.whatsapp_contas where phone_number_id = 'SIMULADOR';`

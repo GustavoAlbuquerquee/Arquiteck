@@ -1,9 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { assinaturaMeta, iguais, lerWebhook } from './ler.ts'
+import { assinaturaMeta, iguais } from './ler.ts'
+import { type Banco, processarWebhook, semTabela } from './processar.ts'
 
-// Receptor do WhatsApp para o TESTE DE COEXISTÊNCIA (fase 1 da arquitetura).
-// Só grava o que chega em whatsapp_webhook_log. Não mexe no board.
+// Receptor do WhatsApp.
+// - Teste de coexistência (fase 1): grava tudo o que chega em whatsapp_webhook_log.
+// - Espelho (fase 2): mensagens de clientes e respostas da equipe pelo app, de
+//   números cadastrados em whatsapp_contas, entram no board via
+//   wa_registrar_mensagem (card, relógios e linha do tempo). Nada é enviado
+//   ao cliente.
 //
 // Deploy sem verificação de JWT (quem chama é a 360dialog/Meta, não um usuário):
 //   npx supabase functions deploy wa-webhook --no-verify-jwt
@@ -61,35 +66,44 @@ serve(async (req) => {
     return texto('ignored', 200)
   }
 
-  const linhas = lerWebhook(payload).map((a) => ({ ...a, payload }))
-  // Webhook que não gerou nenhuma linha também fica registrado, para o teste
-  if (linhas.length === 0) {
-    linhas.push({
-      campo: 'vazio',
-      tipo: 'outro',
-      autor: 'desconhecido',
-      wa_message_id: null,
-      de: null,
-      para: null,
-      texto: null,
-      enviada_em: null,
-      phone_number_id: null,
-      payload,
-    })
-  }
-
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
   )
 
-  // Reenvio da Meta (até 7 dias) não duplica: wa_message_id + campo + tipo são únicos
-  const { error } = await supabase
-    .from('whatsapp_webhook_log')
-    .upsert(linhas, { onConflict: 'wa_message_id,campo,tipo', ignoreDuplicates: true })
+  const banco: Banco = {
+    async gravarLog(linhas) {
+      // Reenvio da Meta (até 7 dias) não duplica: wa_message_id + campo + tipo são únicos
+      const { error } = await supabase
+        .from('whatsapp_webhook_log')
+        .upsert(linhas, { onConflict: 'wa_message_id,campo,tipo', ignoreDuplicates: true })
+      // Tabela do teste já apagada: segue só com o espelho
+      if (error && semTabela(error)) return
+      if (error) throw new Error(`log: ${error.message}`)
+    },
+    async contasAtivas(ids) {
+      const { data, error } = await supabase
+        .from('whatsapp_contas')
+        .select('phone_number_id')
+        .in('phone_number_id', ids)
+        .eq('ativo', true)
+      // Migração do espelho ainda não rodou: só o log
+      if (error && semTabela(error)) return new Set()
+      if (error) throw new Error(`contas: ${error.message}`)
+      return new Set((data ?? []).map((c: { phone_number_id: string }) => c.phone_number_id))
+    },
+    async registrarMensagem(m) {
+      const { data, error } = await supabase.rpc('wa_registrar_mensagem', m)
+      if (error) throw new Error(`espelho ${m.p_wa_message_id}: ${error.message}`)
+      return String(data?.status ?? 'gravada')
+    },
+  }
 
-  if (error) {
-    console.error('wa-webhook: falha ao gravar', error.message)
+  try {
+    const resultado = await processarWebhook(payload, banco)
+    if (Object.keys(resultado.espelho).length) console.log('wa-webhook: espelho', JSON.stringify(resultado.espelho))
+  } catch (err) {
+    console.error('wa-webhook: falha ao gravar', err instanceof Error ? err.message : err)
     // 500 faz a Meta/360dialog reenviar mais tarde: nada se perde
     return texto('error', 500)
   }

@@ -1,6 +1,6 @@
 // deno test supabase/functions/wa-webhook/ler_test.ts
 import { assertEquals, assert } from "https://deno.land/std@0.168.0/testing/asserts.ts"
-import { assinaturaMeta, iguais, lerWebhook } from './ler.ts'
+import { assinaturaMeta, iguais, lerWebhook, linhaDeLog } from './ler.ts'
 
 const meta = { display_phone_number: '553199990000', phone_number_id: 'PNID' }
 const envelope = (field: string, value: unknown) => ({
@@ -21,6 +21,23 @@ Deno.test('mensagem de texto do cliente', () => {
   assertEquals(a.texto, 'Quero um orçamento')
   assertEquals(a.phone_number_id, 'PNID')
   assertEquals(a.enviada_em, new Date(1760000000 * 1000).toISOString())
+  assertEquals(a.nome_contato, 'Carlos')
+  assertEquals(a.midia_id, null)
+  assertEquals(a.bruto?.id, 'wamid.1')
+})
+
+Deno.test('nome do contato vem do wa_id certo quando há vários', () => {
+  const linhas = lerWebhook(envelope('messages', {
+    contacts: [
+      { profile: { name: 'Ana' }, wa_id: '5531911112222' },
+      { profile: { name: 'Bruno' }, wa_id: '5531933334444' },
+    ],
+    messages: [
+      { from: '5531933334444', id: 'wamid.b', timestamp: '1760000000', type: 'text', text: { body: 'oi' } },
+      { from: '5531955556666', id: 'wamid.c', timestamp: '1760000001', type: 'text', text: { body: 'oi' } },
+    ],
+  }))
+  assertEquals(linhas.map((l) => l.nome_contato), ['Bruno', null])
 })
 
 Deno.test('áudio do cliente sem texto', () => {
@@ -29,6 +46,7 @@ Deno.test('áudio do cliente sem texto', () => {
   }))
   assertEquals(a.tipo, 'audio')
   assertEquals(a.texto, null)
+  assertEquals(a.midia_id, 'MEDIA')
 })
 
 Deno.test('coexistência: resposta digitada no app vira equipe_app', () => {
@@ -39,6 +57,8 @@ Deno.test('coexistência: resposta digitada no app vira equipe_app', () => {
   assertEquals(a.campo, 'smb_message_echoes')
   assertEquals(a.para, '5531988887777')
   assertEquals(a.texto, 'Oi Carlos, já te mando')
+  assertEquals(a.nome_contato, null)
+  assertEquals(a.bruto?.to, '5531988887777')
 })
 
 Deno.test('coexistência: histórico vira uma linha de resumo por bloco', () => {
@@ -79,6 +99,19 @@ Deno.test('campo desconhecido não passa batido', () => {
   const [a] = lerWebhook(envelope('algo_novo', { coisa_nova: { x: 1 } }))
   assertEquals(a.tipo, 'outro')
   assertEquals(a.campo, 'algo_novo')
+})
+
+Deno.test('linha do log tem só as colunas da tabela', () => {
+  const payload = envelope('messages', {
+    messages: [{ from: '5531988887777', id: 'wamid.1', timestamp: '1760000000', type: 'image', image: { id: 'M1', caption: 'foto' } }],
+  })
+  const [a] = lerWebhook(payload)
+  const linha = linhaDeLog(a, payload)
+  assertEquals(Object.keys(linha).sort(), [
+    'autor', 'campo', 'de', 'enviada_em', 'para', 'payload', 'phone_number_id', 'texto', 'tipo', 'wa_message_id',
+  ])
+  assertEquals(linha.texto, 'foto')
+  assertEquals(linha.payload, payload)
 })
 
 Deno.test('payload sem entry não quebra', () => {
