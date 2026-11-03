@@ -60,7 +60,11 @@ export type Database = {
           endereco: string | null
           id: string
           nome: string
+          opt_in_em?: string | null
+          opt_out_em?: string | null
           telefone: string | null
+          /** Mantido pelo banco (gatilho clients_telefone_e164) */
+          telefone_e164?: string | null
           tenant_id: string
         }
         Insert: {
@@ -68,6 +72,8 @@ export type Database = {
           endereco?: string | null
           id?: string
           nome: string
+          opt_in_em?: string | null
+          opt_out_em?: string | null
           telefone?: string | null
           tenant_id: string
         }
@@ -244,6 +250,53 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      whatsapp_mensagens: {
+        // Só leitura no app: quem grava é a função wa-webhook (service_role)
+        Row: {
+          autor: "cliente" | "equipe_app" | "sistema"
+          client_id: string | null
+          contato_e164: string | null
+          direcao: "entrada" | "saida"
+          enviada_em: string
+          id: string
+          midia_id: string | null
+          midia_path: string | null
+          project_id: string | null
+          raw: Json | null
+          recebida_em: string
+          tenant_id: string
+          texto: string | null
+          tipo: string
+          wa_message_id: string
+        }
+        Insert: { [_ in never]: never }
+        Update: { [_ in never]: never }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_mensagens_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_contas: {
+        Row: {
+          ativo: boolean
+          criado_em: string
+          id: string
+          phone_number_id: string
+          provedor: string
+          tenant_id: string
+          waba_id: string | null
+        }
+        Insert: { [_ in never]: never }
+        Update: {
+          ativo?: boolean
+        }
+        Relationships: []
       }
       tenants: {
         Row: {

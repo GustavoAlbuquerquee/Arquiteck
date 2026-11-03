@@ -22,6 +22,7 @@ import { ETAPAS, rotuloEtapa, type Etapa } from '@/lib/jornada/etapas';
 import { carregarHistorico, type EventoJornada, type TipoContato } from '@/lib/jornada/dados';
 import { formatarData } from '@/lib/date';
 import { Dialogo } from './Dialogo';
+import { ConversaWhatsApp } from './ConversaWhatsApp';
 import { CLASSE_TOM, acaoDoCard, descreverRelogio, type CardModelo } from './CardJornada';
 import { inicial } from './ganchos';
 
@@ -36,7 +37,7 @@ const DESCRICAO_EVENTO: Record<string, { texto: string; icone: typeof Check }> =
   nota: { texto: 'Anotação', icone: StickyNote },
 };
 
-const ORIGEM: Record<string, string> = { whatsapp: 'WhatsApp', ia: 'Assistente' };
+const ORIGEM: Record<string, string> = { whatsapp: 'via WhatsApp', ia: 'Assistente' };
 
 function quando(iso: string) {
   const d = new Date(iso);
@@ -66,7 +67,7 @@ export function PainelDetalhes({
   noExpediente: boolean;
   ocupado: boolean;
   legado: boolean;
-  /** Muda quando um evento novo é gravado, para recarregar a linha do tempo */
+  /** Muda quando um evento novo é gravado ou chega uma mudança ao vivo: recarrega linha do tempo e conversa */
   versaoEventos: number;
   onFechar: () => void;
   onAcao: (tipo: TipoContato, mensagem?: string | null) => Promise<boolean>;
@@ -223,6 +224,9 @@ export function PainelDetalhes({
                 </div>
               </dl>
             </section>
+
+            {/* Conversa espelhada do WhatsApp */}
+            {!legado && <ConversaWhatsApp projetoId={p.id} versao={versaoEventos} agora={agora} tituloId={tituloId} />}
 
             {/* Registrar contato */}
             {!legado && (
@@ -391,7 +395,8 @@ export function PainelDetalhes({
                           <p className="text-sm font-medium text-primor-secondary">
                             {texto}
                             {ORIGEM[ev.origem] && (
-                              <span className="ml-2 rounded bg-primor-paper-deep px-1.5 py-0.5 align-middle font-mono text-[10px] uppercase tracking-wider text-primor-muted">
+                              <span className="ml-2 inline-flex items-center gap-1 whitespace-nowrap rounded bg-primor-paper-deep px-1.5 py-0.5 align-middle font-mono text-[10px] uppercase tracking-wider text-primor-muted">
+                                {ev.origem === 'whatsapp' && <MessageCircle aria-hidden="true" className="h-3 w-3" />}
                                 {ORIGEM[ev.origem]}
                               </span>
                             )}

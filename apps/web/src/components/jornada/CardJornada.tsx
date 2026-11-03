@@ -40,6 +40,8 @@ export interface CardModelo {
   situacao: Situacao;
   esfriando: number | null;
   ultimaMensagem: string | null;
+  /** A última mensagem veio do espelho do WhatsApp (e não de um registro manual) */
+  ultimaMensagemViaWhatsApp?: boolean;
   toquesFollowup: number;
   peso: number;
 }
@@ -178,7 +180,7 @@ export const CardJornada = forwardRef<HTMLElement, PropsCard & Omit<HTMLAttribut
     },
     ref,
   ) {
-    const { projeto, situacao, esfriando, ultimaMensagem } = modelo;
+    const { projeto, situacao, esfriando, ultimaMensagem, ultimaMensagemViaWhatsApp } = modelo;
     const nome = projeto.clients?.nome?.trim() || 'Cliente sem nome';
     const ambiente = projeto.titulo_ambiente?.trim() || null;
     const relogio = descreverRelogio(situacao, agora, noExpediente);
@@ -270,7 +272,9 @@ export const CardJornada = forwardRef<HTMLElement, PropsCard & Omit<HTMLAttribut
 
         {!compacto && ultimaMensagem && (
           <p className="mt-2.5 line-clamp-2 border-l-2 border-primor-line pl-2.5 pr-2 text-[0.8125rem] leading-snug text-primor-secondary">
-            <span className="sr-only">Última mensagem do cliente: </span>
+            <span className="sr-only">
+              Última mensagem do cliente{ultimaMensagemViaWhatsApp ? ' no WhatsApp' : ''}:{' '}
+            </span>
             <MessageCircle aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-primor-muted" />
             {ultimaMensagem}
           </p>

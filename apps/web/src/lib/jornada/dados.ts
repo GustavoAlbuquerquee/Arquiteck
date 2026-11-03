@@ -5,6 +5,7 @@
 import { supabase } from '@/lib/supabase';
 import { calcularProximoFollowup, type DadosRelogio } from './relogios';
 import { definicaoEtapa, rotuloEtapa, type Etapa } from './etapas';
+import type { MensagemWhatsApp } from './whatsapp';
 
 export interface ProjetoJornada extends DadosRelogio {
   id: string;
@@ -42,6 +43,10 @@ const CAMPOS_BASE = 'id, titulo_ambiente, status, created_at, data_prevista_inst
 const CAMPOS_JORNADA =
   'etapa_desde, ultimo_contato_cliente_at, ultimo_contato_nosso_at, proximo_followup_at';
 const CAMPOS_EVENTO = 'id, project_id, tipo, de_etapa, para_etapa, mensagem, origem, created_at';
+const CAMPOS_MENSAGEM = 'id, project_id, direcao, autor, tipo, texto, enviada_em';
+
+/** Mensagens da conversa carregadas por vez no painel do card */
+export const PAGINA_CONVERSA = 50;
 
 /** Dias de eventos carregados com o board (métricas, última mensagem, follow-ups) */
 export const JANELA_EVENTOS_DIAS = 60;
@@ -54,6 +59,12 @@ export interface DadosBoard {
    * mostra as etapas, mas sem relógios de contato, histórico e novo contato.
    */
   legado: boolean;
+  /**
+   * Mensagens recebidas pelo WhatsApp na janela (para a última mensagem do
+   * cliente no card). Vazio enquanto o espelho (migração 20261103120000) não
+   * estiver no banco.
+   */
+  mensagensWa: MensagemWhatsApp[];
 }
 
 function faltaMigracao(erro: { code?: string; message?: string } | null) {
@@ -93,17 +104,31 @@ export async function carregarBoard(): Promise<DadosBoard> {
       ultimo_contato_nosso_at: null,
       proximo_followup_at: null,
     }));
-    return { projetos, eventos: [], legado: true };
+    return { projetos, eventos: [], legado: true, mensagensWa: [] };
   }
 
   const desde = new Date(Date.now() - JANELA_EVENTOS_DIAS * 86_400_000).toISOString();
-  const eventos = await supabase
-    .from('project_eventos')
-    .select(CAMPOS_EVENTO)
-    .gte('created_at', desde)
-    .order('created_at', { ascending: false })
-    .limit(5000);
+  const [eventos, mensagens] = await Promise.all([
+    supabase
+      .from('project_eventos')
+      .select(CAMPOS_EVENTO)
+      .gte('created_at', desde)
+      .order('created_at', { ascending: false })
+      .limit(5000),
+    supabase
+      .from('whatsapp_mensagens')
+      .select(CAMPOS_MENSAGEM)
+      .eq('direcao', 'entrada')
+      .not('project_id', 'is', null)
+      .gte('enviada_em', desde)
+      .order('enviada_em', { ascending: false })
+      .limit(2000),
+  ]);
   if (eventos.error && !faltaMigracao(eventos.error)) throw eventos.error;
+  // O espelho é um extra: sem ele (ou com erro), o card usa o registro manual
+  if (mensagens.error && !faltaMigracao(mensagens.error)) {
+    console.warn('Mensagens do WhatsApp indisponíveis:', mensagens.error.message);
+  }
 
   const projetos = ((completo.data ?? []) as unknown as ProjetoJornada[]).map((p) => ({
     ...p,
@@ -113,6 +138,57 @@ export async function carregarBoard(): Promise<DadosBoard> {
     projetos,
     eventos: ((eventos.data ?? []) as EventoJornada[]).slice().reverse(),
     legado: Boolean(eventos.error),
+    mensagensWa: mensagens.error ? [] : ((mensagens.data ?? []) as MensagemWhatsApp[]),
+  };
+}
+
+/**
+ * Uma página da conversa do card, da mais nova para trás.
+ * @param antesDe enviada_em da mensagem mais antiga já carregada ("ver anteriores")
+ * @returns mensagens em ordem de envio e se há mais antigas
+ */
+export async function carregarConversa(
+  projectId: string,
+  antesDe: string | null = null,
+): Promise<{ mensagens: MensagemWhatsApp[]; temMais: boolean }> {
+  let consulta = supabase
+    .from('whatsapp_mensagens')
+    .select(CAMPOS_MENSAGEM)
+    .eq('project_id', projectId)
+    .order('enviada_em', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(PAGINA_CONVERSA + 1);
+  // lte (e não lt): mensagens no mesmo segundo não se perdem; repetidas são filtradas por id
+  if (antesDe) consulta = consulta.lte('enviada_em', antesDe);
+  const { data, error } = await consulta;
+  if (error) {
+    if (faltaMigracao(error)) return { mensagens: [], temMais: false };
+    throw error;
+  }
+  const linhas = (data ?? []) as MensagemWhatsApp[];
+  return { mensagens: linhas.slice(0, PAGINA_CONVERSA).reverse(), temMais: linhas.length > PAGINA_CONVERSA };
+}
+
+export type TabelaAoVivo = 'projects' | 'project_eventos' | 'whatsapp_mensagens';
+
+/**
+ * Avisa quando algo muda nas tabelas do board (Supabase Realtime). A RLS vale
+ * no Realtime: cada um só recebe o que pode ler. O filtro por tenant só poupa
+ * tráfego. Devolve a função que cancela a inscrição.
+ */
+export function assinarJornada(tenantId: string | null, aoMudar: (tabela: TabelaAoVivo) => void): () => void {
+  const canal = supabase.channel(`jornada-${tenantId ?? 'tenant'}-${Math.random().toString(36).slice(2, 8)}`);
+  const tabelas: TabelaAoVivo[] = ['projects', 'project_eventos', 'whatsapp_mensagens'];
+  for (const tabela of tabelas) {
+    canal.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: tabela, ...(tenantId ? { filter: `tenant_id=eq.${tenantId}` } : {}) },
+      () => aoMudar(tabela),
+    );
+  }
+  canal.subscribe();
+  return () => {
+    void supabase.removeChannel(canal);
   };
 }
 

@@ -21,6 +21,7 @@ import {
 } from '@dnd-kit/core';
 import { RefreshCw, Rows3, Search, UserPlus, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { getCurrentTenantId } from '@/lib/supabase';
 import {
   ETAPAS,
   FAIXAS,
@@ -39,7 +40,9 @@ import {
   type Situacao,
 } from '@/lib/jornada/relogios';
 import { alertaPrincipal, calcularMetricas, type CardParaMetrica } from '@/lib/jornada/metricas';
+import { ultimasMensagensDoCliente, type MensagemWhatsApp } from '@/lib/jornada/whatsapp';
 import {
+  assinarJornada,
   carregarBoard,
   criarLead,
   etapaAvisaCliente,
@@ -143,6 +146,7 @@ export function Producao() {
 
   const [projetos, setProjetos] = useState<ProjetoJornada[]>([]);
   const [eventos, setEventos] = useState<EventoJornada[]>([]);
+  const [mensagensWa, setMensagensWa] = useState<MensagemWhatsApp[]>([]);
   const [legado, setLegado] = useState(false);
   const [loading, setLoading] = useState(true);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
@@ -188,6 +192,7 @@ export function Producao() {
       const dados = await carregarBoard();
       setProjetos(aplicarPendente(dados.projetos));
       setEventos(dados.eventos);
+      setMensagensWa(dados.mensagensWa);
       setLegado(dados.legado);
       setErroCarga(null);
     } catch (err) {
@@ -202,7 +207,39 @@ export function Producao() {
     if (user) carregar();
   }, [user, carregar]);
 
-  // Ao vivo: relê os dados a cada minuto com a aba visível, sem atrapalhar um arraste
+  // Ao vivo (Realtime): mudança em cards, histórico ou mensagens do WhatsApp do
+  // tenant relê o board e o painel aberto. Várias mudanças seguidas (uma
+  // mensagem grava mensagem + card + evento) viram uma releitura só, e nada é
+  // relido no meio de um arraste ou gravação.
+  useEffect(() => {
+    if (!user || legado) return;
+    let cancelado = false;
+    let timer: number | undefined;
+    let cancelarInscricao: (() => void) | null = null;
+    const reler = () => {
+      if (ocupadoRef.current) {
+        timer = window.setTimeout(reler, 1500);
+        return;
+      }
+      void carregar(true);
+      setVersaoEventos((v) => v + 1);
+    };
+    const aoMudar = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reler, 700);
+    };
+    const assinar = (tenant: string | null) => {
+      if (!cancelado) cancelarInscricao = assinarJornada(tenant, aoMudar);
+    };
+    getCurrentTenantId().then(assinar, () => assinar(null));
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timer);
+      cancelarInscricao?.();
+    };
+  }, [user, legado, carregar]);
+
+  // Reserva do Realtime: relê os dados a cada minuto com a aba visível, sem atrapalhar um arraste
   useEffect(() => {
     if (!user) return;
     const id = window.setInterval(() => {
@@ -213,11 +250,8 @@ export function Producao() {
 
   /* ---------------- Modelos dos cards ---------------- */
 
-  const ultimaMensagem = useMemo(() => {
-    const mapa = new Map<string, string>();
-    for (const e of eventos) if (e.tipo === 'mensagem' && e.mensagem) mapa.set(e.project_id, e.mensagem);
-    return mapa;
-  }, [eventos]);
+  // Última mensagem do cliente: do WhatsApp quando existe, senão a registrada à mão
+  const ultimaMensagem = useMemo(() => ultimasMensagensDoCliente(eventos, mensagensWa), [eventos, mensagensWa]);
 
   const cobrancas = useMemo(() => {
     const mapa = new Map<string, string[]>();
@@ -252,7 +286,8 @@ export function Producao() {
           projeto: p,
           situacao,
           esfriando,
-          ultimaMensagem: ultimaMensagem.get(p.id) ?? null,
+          ultimaMensagem: ultimaMensagem.get(p.id)?.texto ?? null,
+          ultimaMensagemViaWhatsApp: ultimaMensagem.get(p.id)?.viaWhatsApp ?? false,
           toquesFollowup: toques,
           peso: pesoUrgencia(situacao, esfriando, agora),
         };
