@@ -18,3 +18,9 @@ CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTA
 GRANT ALL ON ALL TABLES IN SCHEMA storage TO authenticated, service_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA storage TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+-- Publicação do Realtime (no Supabase ela já existe)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN CREATE PUBLICATION supabase_realtime; END IF;
+END $$;
+-- Tabelas temporárias nos testes (o PGlite usa o template1, sem TEMP para PUBLIC)
+DO $$ BEGIN EXECUTE format('GRANT TEMPORARY ON DATABASE %I TO anon, authenticated, service_role', current_database()); END $$;
