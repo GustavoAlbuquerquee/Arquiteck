@@ -243,7 +243,11 @@ export function Producao() {
   useEffect(() => {
     if (!user) return;
     const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !ocupadoRef.current) carregar(true);
+      if (document.visibilityState === 'visible' && !ocupadoRef.current) {
+        void carregar(true);
+        // Painel aberto também relê conversa e linha do tempo
+        setVersaoEventos((v) => v + 1);
+      }
     }, 60_000);
     return () => window.clearInterval(id);
   }, [user, carregar]);
