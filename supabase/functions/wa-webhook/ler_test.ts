@@ -1,6 +1,6 @@
 // deno test supabase/functions/wa-webhook/ler_test.ts
 import { assertEquals, assert } from "https://deno.land/std@0.168.0/testing/asserts.ts"
-import { assinaturaMeta, iguais, lerWebhook, linhaDeLog } from './ler.ts'
+import { assinaturaMeta, iguais, lerWebhook, linhaDeLog, tokenDoCabecalho } from './ler.ts'
 
 const meta = { display_phone_number: '553199990000', phone_number_id: 'PNID' }
 const envelope = (field: string, value: unknown) => ({
@@ -126,4 +126,70 @@ Deno.test('assinatura da Meta (HMAC-SHA256) e comparação', async () => {
   assert(iguais(sig, await assinaturaMeta('corpo', 'segredo')))
   assert(!iguais(sig, await assinaturaMeta('corpo!', 'segredo')))
   assert(!iguais('abc', 'abcd'))
+})
+
+// Exemplos copiados da referência de webhooks da 360dialog (coexistência)
+const dados360 = { id: 'WABA', messaging_product: 'whatsapp', metadata: meta }
+
+Deno.test('360dialog: histórico vem como { event, data }, sem entry', () => {
+  const linhas = lerWebhook({
+    id: 'EVT1',
+    event: 'history',
+    data: {
+      ...dados360,
+      history: [{
+        metadata: { phase: 0, chunk_order: 1, progress: 50 },
+        threads: [{ id: '5531988887777', messages: [{ id: 'h1' }, { id: 'h2' }] }],
+      }],
+    },
+  })
+  assertEquals(linhas.length, 1)
+  assertEquals(linhas[0].campo, 'history')
+  assertEquals(linhas[0].tipo, 'historico')
+  assertEquals(linhas[0].phone_number_id, 'PNID')
+  assertEquals(linhas[0].texto, 'fase 0 · bloco 1 · 50% · 1 conversas · 2 mensagens')
+})
+
+Deno.test('360dialog: histórico recusado no app vira erro, não bloco vazio', () => {
+  const linhas = lerWebhook({
+    id: 'EVT2',
+    event: 'history',
+    data: {
+      ...dados360,
+      history: [{ errors: [{ code: 2593109, title: 'History sync is turned off by the business from the WhatsApp Business App' }] }],
+    },
+  })
+  assertEquals(linhas.length, 1)
+  assertEquals(linhas[0].tipo, 'erro:2593109')
+  assertEquals(linhas[0].autor, 'sistema')
+})
+
+Deno.test('360dialog: contatos vêm como { event, data }, sem entry', () => {
+  const linhas = lerWebhook({
+    id: 'DM3',
+    event: 'smb_app_state_sync',
+    data: {
+      ...dados360,
+      state_sync: [{ type: 'contact', contact: { full_name: 'Ana', phone_number: '5531966665555' }, action: 'add', metadata: { timestamp: '1760000200' } }],
+    },
+  })
+  assertEquals(linhas.length, 1)
+  assertEquals(linhas[0].campo, 'smb_app_state_sync')
+  assertEquals(linhas[0].tipo, 'contato:add')
+  assertEquals(linhas[0].de, '5531966665555')
+})
+
+Deno.test('360dialog: evento novo no formato { event, data } não passa batido', () => {
+  const [a] = lerWebhook({ id: 'EVT3', event: 'algo_novo', data: { ...dados360, coisa_nova: { x: 1 } } })
+  assertEquals(a.campo, 'algo_novo')
+  assertEquals(a.tipo, 'outro')
+  assertEquals(a.texto, 'id, messaging_product, metadata, coisa_nova')
+})
+
+Deno.test('senha do webhook aceita Bearer, Basic e valor puro', () => {
+  assertEquals(tokenDoCabecalho('Bearer abc'), 'abc')
+  assertEquals(tokenDoCabecalho('bearer abc'), 'abc')
+  assertEquals(tokenDoCabecalho('Basic abc'), 'abc')
+  assertEquals(tokenDoCabecalho('abc'), 'abc')
+  assertEquals(tokenDoCabecalho(null), '')
 })

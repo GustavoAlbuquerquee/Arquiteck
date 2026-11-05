@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { assinaturaMeta, iguais } from './ler.ts'
+import { assinaturaMeta, iguais, tokenDoCabecalho } from './ler.ts'
 import { type Banco, processarWebhook, semTabela } from './processar.ts'
 
 // Receptor do WhatsApp.
@@ -46,7 +46,7 @@ serve(async (req) => {
   // Autenticação: senha da 360dialog OU assinatura da Meta. Sem nenhuma, recusa.
   const tokenEsperado = Deno.env.get('WA_WEBHOOK_TOKEN')
   const segredoMeta = Deno.env.get('META_APP_SECRET')
-  const tokenRecebido = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+  const tokenRecebido = tokenDoCabecalho(req.headers.get('authorization'))
   const assinaturaRecebida = req.headers.get('x-hub-signature-256') ?? ''
 
   let autenticado = false

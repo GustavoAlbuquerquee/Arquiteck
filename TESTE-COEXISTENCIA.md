@@ -15,7 +15,7 @@ mensagens para o board quando o número estiver cadastrado em `whatsapp_contas` 
 | 3 | A resposta digitada no **WhatsApp Web** chega? | Responder só pelo Web e ver se aparece em `smb_message_echoes` |
 | 4 | A **IA da Meta** continua respondendo no app depois de conectar? | Olhar o app: o agente ainda aparece em Ferramentas e responde? |
 | 5 | As respostas da IA da Meta chegam ao Arquiteck? | Consulta B: respostas que ninguém da equipe digitou |
-| 6 | O histórico de 6 meses e os contatos foram importados? | Consulta A: linhas `history` e `contato:*` |
+| 6 | O histórico de 6 meses e os contatos foram importados? | Histórico: painel da 360dialog (cliente direto baixa por lá). Contatos: Consulta A, linhas `contato:*` |
 | 7 | O que parou de funcionar no app? | Anotar: listas de transmissão, mensagens temporárias, aparelhos conectados, catálogo, etiquetas, respostas rápidas |
 | 8 | Áudio e foto chegam? | Consulta A: tipos `audio` e `image` |
 
@@ -44,11 +44,19 @@ mensagens para o board quando o número estiver cadastrado em `whatsapp_contas` 
 
 ## Conexão (Gustavo + Igor, juntos)
 
-1. Na 360dialog, conectar o número secundário escolhendo **"conectar um número que já usa o app WhatsApp Business"** (coexistência). O Igor confirma no celular, pelo QR code/aviso do app.
-2. Aceitar a **importação do histórico** (tem que começar em até 24h).
-3. Configurar o webhook do número na 360dialog com o endereço da função e o cabeçalho
-   `Authorization: Bearer <TOKEN>`.
-4. Mandar um "oi" de um WhatsApp pessoal para o número secundário e rodar a Consulta A. Deve aparecer uma linha `messages / cliente`.
+1. Antes de conectar, ativar a **IA da Meta** no número, para o teste reproduzir o número principal. Se a conexão der erro por causa dela, isso já é um resultado: anotar.
+2. Na 360dialog, conectar o número secundário escolhendo **"conectar um número que já usa o app WhatsApp Business"** (coexistência), pela rota **com Facebook** (a rota de login com WhatsApp é Beta). O Igor confirma no celular, pelo QR code/aviso do app.
+3. Aceitar a **importação do histórico** (tem que começar em até 24h). A 360dialog avisa que cliente direto, sem parceiro, baixa o histórico pelo painel dela, em vez de receber pelo webhook. Portanto, a falta de linha `history` na Consulta A **não** é falha: conferir no painel.
+4. Pagar pelo **cartão** (Pix e boleto não têm reembolso, segundo a 360dialog). O canal só ativa depois do pagamento.
+5. Configurar o webhook do número com o endereço da função e a senha:
+   ```bash
+   read -s D360_KEY
+   curl -X POST https://waba-v2.360dialog.io/v1/configs/webhook \
+     -H "D360-API-KEY: $D360_KEY" -H "Content-Type: application/json" \
+     -d "{\"url\":\"https://ladmjhgjlvjraxzyvrxq.supabase.co/functions/v1/wa-webhook\",\"headers\":{\"Authorization\":\"Bearer $(cat ~/wa-webhook-token.txt)\"}}"
+   ```
+   O `read -s` espera você colar a chave da 360dialog, sem mostrá-la na tela. A documentação traz o exemplo com `Basic`; a função aceita `Bearer` e `Basic` com a mesma senha.
+6. Mandar um "oi" de um WhatsApp pessoal para o número secundário e rodar a Consulta A. Deve aparecer uma linha `messages / cliente`.
 
 ## Durante a semana
 

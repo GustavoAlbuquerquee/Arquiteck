@@ -70,12 +70,21 @@ const nomeDe = (contatos: Json[], waId: unknown): string | null => {
 
 const semExtras = { nome_contato: null, midia_id: null, bruto: null }
 
+/**
+ * Formato da Meta: entry[].changes[]. A 360dialog repassa assim as mensagens e os
+ * echoes, mas manda history e smb_app_state_sync como { id, event, data }.
+ */
+const blocosDe = (payload: Json): Json[][] =>
+  typeof payload?.event === 'string' && payload?.data && typeof payload.data === 'object'
+    ? [[{ field: payload.event, value: payload.data }]]
+    : (Array.isArray(payload?.entry) ? payload.entry : []).map((entrada: Json) =>
+      Array.isArray(entrada?.changes) ? entrada.changes : []
+    )
+
 export function lerWebhook(payload: Json): Acontecimento[] {
   const saida: Acontecimento[] = []
-  const entradas: Json[] = Array.isArray(payload?.entry) ? payload.entry : []
 
-  for (const entrada of entradas) {
-    const mudancas: Json[] = Array.isArray(entrada?.changes) ? entrada.changes : []
+  for (const mudancas of blocosDe(payload)) {
     for (const mudanca of mudancas) {
       const campo: string = mudanca?.field ?? 'desconhecido'
       const v: Json = mudanca?.value ?? {}
@@ -134,6 +143,23 @@ export function lerWebhook(payload: Json): Acontecimento[] {
 
       // Coexistência: importação do histórico (6 meses), resumida por bloco
       for (const h of v?.history ?? []) {
+        // A loja recusou compartilhar o histórico no app
+        if (Array.isArray(h?.errors)) {
+          for (const e of h.errors) {
+            saida.push({
+              ...base,
+              ...semExtras,
+              tipo: `erro:${e?.code ?? '?'}`,
+              autor: 'sistema',
+              wa_message_id: null,
+              de: null,
+              para: null,
+              texto: e?.title ?? e?.message ?? null,
+              enviada_em: null,
+            })
+          }
+          continue
+        }
         const threads: Json[] = h?.threads ?? []
         const total = threads.reduce((n, t) => n + (t?.messages?.length ?? 0), 0)
         saida.push({
@@ -180,7 +206,7 @@ export function lerWebhook(payload: Json): Acontecimento[] {
       }
 
       // Campo que ainda não conhecemos: guarda uma linha para não passar batido
-      const conhecidos = ['messages', 'message_echoes', 'statuses', 'history', 'state_sync', 'errors', 'contacts', 'metadata', 'messaging_product']
+      const conhecidos = ['id', 'messages', 'message_echoes', 'statuses', 'history', 'state_sync', 'errors', 'contacts', 'metadata', 'messaging_product']
       const desconhecido = Object.keys(v).some((k) => !conhecidos.includes(k))
       if (desconhecido || Object.keys(v).length === 0) {
         saida.push({
@@ -215,6 +241,10 @@ export function linhaDeLog(a: Acontecimento, payload: Json): LinhaLog {
     payload,
   }
 }
+
+/** Senha do cabeçalho Authorization. A doc da 360dialog exemplifica com Basic; a nossa é opaca. */
+export const tokenDoCabecalho = (authorization: string | null): string =>
+  authorization?.replace(/^(Bearer|Basic)\s+/i, '') ?? ''
 
 /** Compara dois textos em tempo constante (para senha e assinatura). */
 export function iguais(a: string, b: string): boolean {
