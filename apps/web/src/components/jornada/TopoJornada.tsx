@@ -56,11 +56,17 @@ export function FaixaAlerta({
   alerta,
   temCards,
   legado,
+  responsavel,
   onAbrir,
 }: {
   alerta: Alerta | null;
   temCards: boolean;
   legado: boolean;
+  /**
+   * Quem cuida do caso mais grave (nome curto). null = sem responsável;
+   * ausente = recurso escondido (banco sem a migração).
+   */
+  responsavel?: string | null;
   onAbrir: (projectId: string) => void;
 }) {
   // Leitor de tela: anuncia só quando a quantidade muda, não a cada minuto
@@ -104,6 +110,13 @@ export function FaixaAlerta({
 
   const nome = primeiroNome(alerta.pior.nome);
   const n = alerta.quantidade;
+  // "· com Ana" / "· sem responsável": de quem cobrar o andamento
+  const comQuem =
+    responsavel === undefined ? null : responsavel ? (
+      <> · com {responsavel}</>
+    ) : (
+      <> · <strong className="font-semibold">sem responsável</strong></>
+    );
   return (
     <>
       {regiao}
@@ -118,7 +131,8 @@ export function FaixaAlerta({
               </strong>{' '}
               {n > 1 ? 'O caso mais grave: ' : ''}
               <strong className="font-semibold">{nome}</strong> espera há{' '}
-              <strong className="font-mono font-semibold tabular">{formatarDuracao(alerta.minutos)}</strong>.{' '}
+              <strong className="font-mono font-semibold tabular">{formatarDuracao(alerta.minutos)}</strong>
+              {comQuem}.{' '}
               {n > 1 ? 'Resolva esse primeiro.' : 'Responda agora.'}
             </>
           ) : (
@@ -128,7 +142,8 @@ export function FaixaAlerta({
               </strong>{' '}
               {n > 1 ? 'O mais antigo: ' : ''}
               <strong className="font-semibold">{nome}</strong>, atrasado{' '}
-              <strong className="font-mono font-semibold tabular">{formatarDuracao(alerta.minutos)}</strong>.{' '}
+              <strong className="font-mono font-semibold tabular">{formatarDuracao(alerta.minutos)}</strong>
+              {comQuem}.{' '}
               {n > 1 ? 'Cobre esse primeiro.' : 'Cobre o retorno hoje.'}
             </>
           )}
