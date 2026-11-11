@@ -739,7 +739,7 @@ export function Producao() {
               />
             </div>
             {!semResponsavel && (
-              <div className="relative sm:w-64 sm:shrink-0 xl:w-60">
+              <div className="relative sm:w-64 sm:shrink-0">
                 <UsersRound aria-hidden="true" className="field-icon-slot" />
                 <label htmlFor="filtro-responsavel" className="sr-only">
                   Filtrar por responsável

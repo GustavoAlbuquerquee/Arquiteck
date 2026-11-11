@@ -366,10 +366,11 @@ export const CardJornada = forwardRef<HTMLElement, PropsCard & Omit<HTMLAttribut
 function MarcaResponsavel({ pessoa, destaque }: { pessoa: PessoaEquipe | null; destaque: boolean }) {
   if (pessoa) {
     return (
-      <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs" title={`Responsável: ${pessoa.nome}`}>
+      <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs">
         <AvatarResponsavel pessoa={pessoa} />
         <span className="sr-only">Responsável: {pessoa.nome}</span>
-        <span aria-hidden="true" className="truncate font-medium text-primor-secondary">
+        {/* Nome inteiro no hover; o leitor de tela já leu o texto acima */}
+        <span aria-hidden="true" title={`Responsável: ${pessoa.nome}`} className="truncate font-medium text-primor-secondary">
           {pessoa.curto}
         </span>
       </p>
