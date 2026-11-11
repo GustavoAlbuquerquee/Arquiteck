@@ -196,6 +196,8 @@ export type Database = {
           etapa_desde: string
           id: string
           proximo_followup_at: string | null
+          /** Pessoa da equipe responsável; padrão no banco: quem criou pelo app */
+          responsavel_id: string | null
           status: Database["public"]["Enums"]["project_status"] | null
           tenant_id: string
           titulo_ambiente: string | null
@@ -209,6 +211,7 @@ export type Database = {
           etapa_desde?: string
           id?: string
           proximo_followup_at?: string | null
+          responsavel_id?: string | null
           status?: Database["public"]["Enums"]["project_status"] | null
           tenant_id: string
           titulo_ambiente?: string | null
@@ -222,6 +225,7 @@ export type Database = {
           etapa_desde?: string
           id?: string
           proximo_followup_at?: string | null
+          responsavel_id?: string | null
           status?: Database["public"]["Enums"]["project_status"] | null
           tenant_id?: string
           titulo_ambiente?: string | null
@@ -234,6 +238,13 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "projects_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
           {
