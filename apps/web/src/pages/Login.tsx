@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { LogIn, Mail, Lock, AlertCircle, CheckCircle } from "lucide-react";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { AuthShell } from "@/components/marca/AuthShell";
 
@@ -23,7 +24,14 @@ export function Login() {
     const { error } = await signIn(email, password);
 
     if (error) {
-      setError("Email ou senha inválidos");
+      // Servidor fora do ar não é senha errada
+      setError(
+        isAuthRetryableFetchError(error)
+          ? "Não foi possível conectar. Confira a internet e tente de novo."
+          : error.status === 429
+            ? "Muitas tentativas. Aguarde alguns minutos e tente de novo."
+            : "Email ou senha inválidos",
+      );
       setLoading(false);
     } else {
       navigate("/");

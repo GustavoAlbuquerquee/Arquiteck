@@ -1,13 +1,18 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { SimboloEncaixe } from '@/components/marca/Marca';
+import { SemConexao } from '@/components/SemConexao';
 
 interface PrivateRouteProps {
   children: React.ReactNode;
 }
 
 export function PrivateRoute({ children }: PrivateRouteProps) {
-  const { user, loading } = useAuth();
+  const { user, loading, semConexao } = useAuth();
+
+  if (loading && semConexao) {
+    return <SemConexao telaCheia aoTentar={() => window.location.reload()} />;
+  }
 
   if (loading) {
     return (

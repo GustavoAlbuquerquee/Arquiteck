@@ -1,14 +1,19 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { User, Session, AuthChangeEvent } from '@supabase/supabase-js';
+import { User, Session, AuthChangeEvent, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
+  /** O servidor não respondeu e ainda não sabemos se há sessão */
+  semConexao: boolean;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
   signOut: () => Promise<void>;
 }
+
+/** Espera pela sessão antes de avisar que o servidor não respondeu */
+const ESPERA_SESSAO_MS = 12_000;
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -26,34 +31,67 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [semConexao, setSemConexao] = useState(false);
 
   useEffect(() => {
     // Mantém a mesma referência de `user` enquanto for o mesmo usuário, para que as
     // páginas que dependem de [user] não refaçam as consultas a cada refresh de token
+    let resolvida = false;
+    let novaTentativa: number | undefined;
     const applySession = (session: Session | null, event?: AuthChangeEvent) => {
+      resolvida = true;
       setSession(session);
       const next = session?.user ?? null;
       setUser((prev) =>
         prev && next && prev.id === next.id && event !== 'USER_UPDATED' ? prev : next,
       );
       setLoading(false);
+      setSemConexao(false);
+      window.clearTimeout(aviso);
     };
 
-    // Verificar sessão atual
-    supabase.auth
-      .getSession()
-      .then(({ data: { session } }) => applySession(session))
-      .catch((err) => {
-        console.error('Erro ao recuperar sessão:', err);
-        setLoading(false);
-      });
+    // A biblioteca insiste por um bom tempo quando o servidor não responde. Se a
+    // sessão chegar depois do aviso, applySession tira o aviso sozinho.
+    const aviso = window.setTimeout(() => setSemConexao(true), ESPERA_SESSAO_MS);
+
+    // Verifica a sessão até o servidor dar uma resposta definitiva. Com ele fora do
+    // ar, a sessão continua salva no aparelho: mandar para o login daria a impressão
+    // de que a senha parou de funcionar.
+    const verificar = () => {
+      supabase.auth
+        .getSession()
+        .then(({ data: { session }, error }) => {
+          if (resolvida) return;
+          if (error && isAuthRetryableFetchError(error)) {
+            setSemConexao(true);
+            novaTentativa = window.setTimeout(verificar, 10_000);
+            return;
+          }
+          applySession(session);
+        })
+        .catch((err) => {
+          // Em falhas longas, a biblioteca derruba a própria consulta (disputa de trava)
+          console.error('Erro ao recuperar sessão:', err);
+          if (!resolvida) novaTentativa = window.setTimeout(verificar, 3_000);
+        });
+    };
+    verificar();
 
     // Escutar mudanças de autenticação
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => applySession(session, event));
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      // Sem sessão no início pode ser só o servidor fora: quem decide é o verificar acima
+      if (event === 'INITIAL_SESSION' && !session) return;
+      applySession(session, event);
+    });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      resolvida = true;
+      window.clearTimeout(aviso);
+      window.clearTimeout(novaTentativa);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signIn = async (email: string, password: string) => {
@@ -71,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, semConexao, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

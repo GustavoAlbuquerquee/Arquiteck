@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { caminhoNoBucket } from "@/lib/supabase/storage";
 import { useUrlsAssinadas } from "@/lib/useUrlsAssinadas";
 import { useAuth } from "@/contexts/AuthContext";
+import { SemConexao } from "@/components/SemConexao";
 import {
   Calendar,
   Home,
@@ -56,6 +57,7 @@ export function Historico() {
   const { user } = useAuth();
   const [projetos, setProjetos] = useState<Projeto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [falhou, setFalhou] = useState(false);
   const [selectedProjeto, setSelectedProjeto] = useState<Projeto | null>(null);
   const [showModal, setShowModal] = useState(false);
   // Fotos e assinaturas ficam no bucket privado: exibidas por URL assinada
@@ -105,6 +107,7 @@ export function Historico() {
   const loadProjetos = async () => {
     try {
       setLoading(true);
+      setFalhou(false);
       const { data, error } = await supabase
         .from("projects")
         .select(
@@ -120,6 +123,7 @@ export function Historico() {
       setProjetos(data || []);
     } catch (error) {
       console.error("Erro ao carregar projetos:", error);
+      setFalhou(true);
     } finally {
       setLoading(false);
     }
@@ -248,6 +252,9 @@ export function Historico() {
       </div>
     );
   }
+
+  // Falha de conexão não é "nenhum briefing"
+  if (falhou) return <SemConexao aoTentar={loadProjetos} />;
 
   // Empty State
   if (projetos.length === 0) {
