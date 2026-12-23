@@ -788,7 +788,7 @@ export function ChecklistWizard() {
           }}
         >
           {/* tema-claro: papel branco e tinta escura mesmo com o app no modo escuro */}
-          <div ref={pdfRef} className="tema-claro w-[210mm] bg-white p-8">
+          <div ref={pdfRef} className="tema-claro w-[190mm] bg-white p-1">
             <div className="space-y-6">
               <div
                 className="text-center border-b-2 border-gray-300 pb-4"
