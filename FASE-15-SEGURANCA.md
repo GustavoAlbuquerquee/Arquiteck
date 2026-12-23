@@ -47,4 +47,5 @@ PGURL=postgres://postgres@localhost:5432/postgres ./supabase/tests/run.sh
 - O bucket `vistorias` continua público: quem tiver a URL de uma foto/assinatura consegue abri-la.
   Torná-lo privado exige trocar `getPublicUrl` por URLs assinadas no app e no PDF.
 - Não há tela para o usuário trocar a própria senha.
-- `register-user` é pública e sem captcha/limite de tentativas.
+- `register-user` é pública. Desde a fase 22 tem limite de tentativas
+  (`20261223120000_protecao_cadastro.sql`), campo-isca e conferência do CNPJ, mas não captcha.
