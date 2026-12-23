@@ -4,6 +4,8 @@ import { supabase } from "@/lib/supabase";
 import { caminhoNoBucket } from "@/lib/supabase/storage";
 import { useUrlsAssinadas } from "@/lib/useUrlsAssinadas";
 import { useAuth } from "@/contexts/AuthContext";
+import { carregarEmpresa, type Empresa } from "@/lib/empresa";
+import { CabecalhoBriefing } from "@/components/checklist/CabecalhoBriefing";
 import { SemConexao } from "@/components/SemConexao";
 import {
   Calendar,
@@ -47,12 +49,6 @@ interface Projeto {
   checklists: Checklist[];
 }
 
-interface Tenant {
-  nome_fantasia: string;
-  telefone: string | null;
-  logo_url: string | null;
-}
-
 export function Historico() {
   const { user } = useAuth();
   const [projetos, setProjetos] = useState<Projeto[]>([]);
@@ -67,7 +63,7 @@ export function Historico() {
       return [p.assinatura_url, p.assinatura, ...(p.fotosAmbiente ?? []), ...(p.fotos ?? [])];
     }),
   );
-  const [tenant, setTenant] = useState<Tenant | null>(null);
+  const [tenant, setTenant] = useState<Empresa | null>(null);
   const [userRole, setUserRole] = useState<'admin' | 'membro' | null>(null);
   const pdfRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -76,7 +72,8 @@ export function Historico() {
   useEffect(() => {
     if (user) {
       loadProjetos();
-      loadTenant();
+      loadPapel();
+      carregarEmpresa().then(setTenant);
     }
   }, [user]);
 
@@ -92,16 +89,14 @@ export function Historico() {
     }
   }, [projetos, loading]);
 
-  const loadTenant = async () => {
+  const loadPapel = async () => {
     const { data: profile } = await supabase
       .from('profiles')
-      .select('tenant_id, role')
+      .select('role')
       .eq('id', user!.id)
       .maybeSingle();
     if (!profile) return;
     setUserRole(profile.role as 'admin' | 'membro');
-    const { data } = await supabase.from('tenants').select('nome_fantasia, telefone, logo_url').eq('id', profile.tenant_id).maybeSingle();
-    if (data) setTenant(data as Tenant);
   };
 
   const loadProjetos = async () => {
@@ -719,23 +714,9 @@ export function Historico() {
           }}
         >
           {/* tema-claro: papel branco e tinta escura mesmo com o app no modo escuro */}
-          <div ref={pdfRef} className="tema-claro w-[210mm] bg-white p-8">
+          <div ref={pdfRef} className="tema-claro w-[190mm] bg-white p-1">
             <div className="space-y-6">
-              <div
-                className="flex items-center justify-between border-b-2 border-gray-300 pb-4"
-                style={{ pageBreakInside: "avoid" }}
-              >
-                <div className="flex items-center gap-4">
-                  {tenant?.logo_url && (
-                    <img src={tenant.logo_url} alt="Logo" style={{ maxHeight: '60px', maxWidth: '120px', objectFit: 'contain' }} />
-                  )}
-                  <div>
-                    <h1 className="text-2xl font-bold text-gray-900">{tenant?.nome_fantasia || 'Arquiteck'}</h1>
-                    {tenant?.telefone && <p className="text-sm text-gray-500">{tenant.telefone}</p>}
-                  </div>
-                </div>
-                <p className="text-base text-gray-600 font-medium">Briefing de Primeira Visita</p>
-              </div>
+              <CabecalhoBriefing empresa={tenant} />
 
               <div style={{ pageBreakInside: "avoid" }}>
                 <h2 className="text-xl font-bold text-gray-800 mb-3">

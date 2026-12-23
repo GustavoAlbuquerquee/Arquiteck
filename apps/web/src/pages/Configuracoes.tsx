@@ -340,11 +340,12 @@ export function Configuracoes() {
                 <label htmlFor="empresa-cnpj" className="field-label">
                   CNPJ
                 </label>
+                {/* "*" aceita letra e número: o CNPJ pode ser alfanumérico */}
                 <InputMask
-                  mask="99.999.999/9999-99"
+                  mask="**.***.***/****-99"
                   value={tenantForm.cnpj}
                   onChange={(e) =>
-                    setTenantForm((f) => ({ ...f, cnpj: e.target.value }))
+                    setTenantForm((f) => ({ ...f, cnpj: e.target.value.toUpperCase() }))
                   }
                   disabled={savingTenant || !isEditingCompany}
                 >
@@ -353,7 +354,7 @@ export function Configuracoes() {
                       {...inputProps}
                       id="empresa-cnpj"
                       type="text"
-                      inputMode="numeric"
+                      autoCapitalize="characters"
                       placeholder="00.000.000/0000-00"
                       className={`field font-mono tabular ${!isEditingCompany ? "cursor-not-allowed !border-primor-line !bg-primor-paper-deep !text-primor-muted" : ""}`}
                     />
@@ -395,6 +396,7 @@ export function Configuracoes() {
                     // Fundo branco nos dois temas: logos costumam ter tinta escura e fundo transparente
                     <img
                       src={logoPreview}
+                      crossOrigin="anonymous"
                       alt="Logo da empresa"
                       className="h-12 w-auto max-w-[120px] rounded-md border border-primor-line bg-white object-contain p-1"
                     />

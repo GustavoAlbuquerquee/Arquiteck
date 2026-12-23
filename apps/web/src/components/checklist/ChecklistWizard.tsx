@@ -20,6 +20,15 @@ import { uploadBase64Image, caminhoNoBucket } from "@/lib/supabase/storage";
 import { useUrlsAssinadas } from "@/lib/useUrlsAssinadas";
 import { useSearchParams } from "react-router-dom";
 import { formatarData } from "@/lib/date";
+import { useAuth } from "@/contexts/AuthContext";
+import { carregarEmpresa, type Empresa } from "@/lib/empresa";
+import { CabecalhoBriefing } from "./CabecalhoBriefing";
+import { useRascunhoVisita } from "@/lib/rascunhoVisita/useRascunhoVisita";
+import {
+  AvisoRascunho,
+  EsperaRascunho,
+  SituacaoDoRascunho,
+} from "./AvisoRascunho";
 
 const BUCKET_VISTORIAS = "vistorias";
 
@@ -51,6 +60,7 @@ export function ChecklistWizard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const projectId = searchParams.get("edit");
   const isEditMode = !!projectId;
+  const { user } = useAuth();
 
   const [currentStep, setCurrentStep] = useState(1);
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
@@ -64,6 +74,7 @@ export function ChecklistWizard() {
   const [arquivosOriginais, setArquivosOriginais] = useState<string[]>([]);
   const [assinaturaOriginal, setAssinaturaOriginal] = useState("");
   const pdfRef = useRef<HTMLDivElement>(null);
+  const [empresa, setEmpresa] = useState<Empresa | null>(null);
   // Trava síncrona contra duplo toque no "Salvar": o state `loading` só
   // muda depois da validação assíncrona, tarde demais para o segundo clique
   const salvandoRef = useRef(false);
@@ -87,6 +98,33 @@ export function ChecklistWizard() {
     resolver: zodResolver(checklistSchema),
     defaultValues: valoresIniciais,
   });
+
+  // Rascunho da visita nova, guardado neste aparelho. A edição de um briefing
+  // não lê nem grava rascunho.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rascunho = useRascunhoVisita({
+    ativo: !isEditMode,
+    usuarioId: user?.id,
+    etapa: currentStep,
+    vazio: valoresIniciais,
+    watch,
+    getValues,
+    aplicar: ({ dados, etapa }) => {
+      reset(dados);
+      setError("");
+      setCurrentStep(etapa);
+    },
+  });
+
+  // O aviso de rascunho some ao escolher: leva o foco para o formulário
+  const faseAnterior = useRef(rascunho.fase);
+  useEffect(() => {
+    if (faseAnterior.current === "pergunta" && rascunho.fase === "pronto") {
+      formRef.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    faseAnterior.current = rascunho.fase;
+  }, [rascunho.fase]);
 
   const handleNext = async () => {
     if (currentStep === 1) {
@@ -249,15 +287,22 @@ export function ChecklistWizard() {
   // a tela (ex.: menu "Briefing/Visita" a partir de ?edit=X), limpa o form
   // para o próximo salvamento não ir para o projeto anterior.
   useEffect(() => {
-    if (projectId) {
-      loadProjectData(projectId);
-    } else {
+    if (!projectId) {
+      setLoadingData(false);
       limparFormulario();
+      return;
     }
+    // Quem sai da edição antes de os dados chegarem não pode recebê-los no
+    // formulário da visita nova (e, com eles, no rascunho)
+    let valida = true;
+    loadProjectData(projectId, () => valida);
+    return () => {
+      valida = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  const loadProjectData = async (id: string) => {
+  const loadProjectData = async (id: string, valida: () => boolean) => {
     try {
       setLoadingData(true);
       const { data, error } = await supabase
@@ -272,6 +317,7 @@ export function ChecklistWizard() {
         .eq("id", id)
         .single();
 
+      if (!valida()) return;
       if (error) throw error;
       if (!data) throw new Error("Projeto não encontrado");
 
@@ -345,10 +391,11 @@ export function ChecklistWizard() {
       setAssinaturaOriginal(formData.assinatura);
       reset(formData);
     } catch (err: any) {
+      if (!valida()) return;
       console.error("Erro ao carregar dados:", err);
       setError(err.message || "Erro ao carregar dados do briefing");
     } finally {
-      setLoadingData(false);
+      if (valida()) setLoadingData(false);
     }
   };
 
@@ -357,6 +404,7 @@ export function ChecklistWizard() {
     salvandoRef.current = true;
     setLoading(true);
     setError("");
+    const envio = rascunho.iniciarEnvio();
 
     // Arquivos enviados nesta tentativa. Se algo falhar, são apagados para
     // não ficarem órfãos no Storage.
@@ -436,6 +484,7 @@ export function ChecklistWizard() {
       });
 
       if (rpcError) throw rpcError;
+      await envio.concluir();
 
       // 4. Na edição, apaga do Storage as fotos/assinatura que saíram do
       // briefing. Falhar aqui não desfaz o que já foi salvo.
@@ -456,6 +505,7 @@ export function ChecklistWizard() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: any) {
       console.error("Erro ao salvar briefing:", err);
+      envio.falhar();
       if (enviados.length > 0) {
         await supabase.storage.from(BUCKET_VISTORIAS).remove(enviados);
       }
@@ -472,6 +522,8 @@ export function ChecklistWizard() {
     if (!pdfRef.current || !savedData) return;
 
     try {
+      // Nome e logo da empresa no topo; a espera abaixo dá tempo de desenhar
+      if (!empresa) setEmpresa(await carregarEmpresa());
       await new Promise((resolve) => setTimeout(resolve, 1000));
 
       const opt: any = {
@@ -504,9 +556,13 @@ export function ChecklistWizard() {
       setSearchParams({});
     } else {
       limparFormulario();
+      rascunho.reiniciar();
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  // O formulário só aparece depois da escolha sobre o rascunho
+  const esperandoRascunho = !showSuccessAlert && rascunho.fase !== "pronto";
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -574,7 +630,20 @@ export function ChecklistWizard() {
         </div>
       )}
 
-      {!showSuccessAlert && (
+      {esperandoRascunho &&
+        (rascunho.fase === "pergunta" && rascunho.encontrado ? (
+          <AvisoRascunho
+            registro={rascunho.encontrado}
+            ocupado={rascunho.ocupado}
+            erro={rascunho.erroNaEscolha}
+            onContinuar={rascunho.continuar}
+            onComecarDoZero={rascunho.comecarDoZero}
+          />
+        ) : (
+          <EsperaRascunho enviando={rascunho.fase === "enviando"} />
+        ))}
+
+      {!showSuccessAlert && !esperandoRascunho && (
         // Progresso em forma de trena: cada etapa é um trecho da fita
         <nav aria-label="Etapas do briefing" className="mb-6 md:mb-8">
           <ol className="grid grid-cols-3 gap-2 md:gap-3">
@@ -620,10 +689,13 @@ export function ChecklistWizard() {
         </nav>
       )}
 
-      {!showSuccessAlert && !loadingData && (
+      {!showSuccessAlert && !loadingData && !esperandoRascunho && (
         <form
+          ref={formRef}
+          tabIndex={-1}
+          aria-label="Briefing da visita"
           onSubmit={handleSubmit(onSubmit)}
-          className="panel p-5 sm:p-6 md:p-8"
+          className="panel p-5 focus:outline-none sm:p-6 md:p-8"
         >
           {currentStep === 1 && (
             <Step1DadosBasicos
@@ -651,6 +723,8 @@ export function ChecklistWizard() {
               assinaturaOriginal={assinaturaOriginal}
             />
           )}
+
+          {!isEditMode && <SituacaoDoRascunho situacao={rascunho.situacao} />}
 
           <div className="mt-8 flex flex-col-reverse items-center justify-between gap-3 border-t border-dashed border-primor-line pt-6 md:flex-row">
             {currentStep > 1 ? (
@@ -719,17 +793,9 @@ export function ChecklistWizard() {
           }}
         >
           {/* tema-claro: papel branco e tinta escura mesmo com o app no modo escuro */}
-          <div ref={pdfRef} className="tema-claro w-[210mm] bg-white p-8">
+          <div ref={pdfRef} className="tema-claro w-[190mm] bg-white p-1">
             <div className="space-y-6">
-              <div
-                className="text-center border-b-2 border-gray-300 pb-4"
-                style={{ pageBreakInside: "avoid" }}
-              >
-                <h1 className="text-3xl font-bold text-gray-900">Arquiteck</h1>
-                <p className="text-lg text-gray-600">
-                  Briefing de Primeira Visita
-                </p>
-              </div>
+              <CabecalhoBriefing empresa={empresa} />
 
               <div style={{ pageBreakInside: "avoid" }}>
                 <h2 className="text-xl font-bold text-gray-800 mb-3">
