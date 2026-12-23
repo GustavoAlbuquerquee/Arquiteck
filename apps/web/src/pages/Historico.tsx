@@ -727,7 +727,7 @@ export function Historico() {
               >
                 <div className="flex items-center gap-4">
                   {tenant?.logo_url && (
-                    <img src={tenant.logo_url} alt="Logo" style={{ maxHeight: '60px', maxWidth: '120px', objectFit: 'contain' }} />
+                    <img src={tenant.logo_url} crossOrigin="anonymous" alt="Logo" style={{ maxHeight: '60px', maxWidth: '120px', objectFit: 'contain' }} />
                   )}
                   <div>
                     <h1 className="text-2xl font-bold text-gray-900">{tenant?.nome_fantasia || 'Arquiteck'}</h1>

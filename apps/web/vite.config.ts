@@ -46,13 +46,16 @@ export default defineConfig({
             urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/v1\/object\/public\/.*/i,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'supabase-storage',
+              cacheName: 'logos-publicos',
               expiration: {
                 maxEntries: 200,
                 maxAgeSeconds: 60 * 60 * 24 * 30 // 30 dias
               },
+              // Só respostas legíveis (200). A opaca (0) aparece na tela, mas o
+              // gerador de PDF não consegue ler, e o logo sumia do briefing.
+              // Por isso as tags <img> do logo usam crossOrigin.
               cacheableResponse: {
-                statuses: [0, 200]
+                statuses: [200]
               }
             }
           }

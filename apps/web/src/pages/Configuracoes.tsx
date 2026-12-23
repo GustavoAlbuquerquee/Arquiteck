@@ -396,6 +396,7 @@ export function Configuracoes() {
                     // Fundo branco nos dois temas: logos costumam ter tinta escura e fundo transparente
                     <img
                       src={logoPreview}
+                      crossOrigin="anonymous"
                       alt="Logo da empresa"
                       className="h-12 w-auto max-w-[120px] rounded-md border border-primor-line bg-white object-contain p-1"
                     />

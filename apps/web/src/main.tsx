@@ -39,8 +39,11 @@ if (missingEnv.length > 0) {
     </div>,
   );
 } else {
-  // Limpa o cache antigo de respostas da API (ver clearApiCache)
-  if ('caches' in window) caches.delete('supabase-cache').catch(() => {});
+  // Limpa caches de versões antigas: respostas da API (ver clearApiCache) e logos
+  // guardados num formato que o PDF não consegue ler
+  if ('caches' in window) {
+    for (const antigo of ['supabase-cache', 'supabase-storage']) caches.delete(antigo).catch(() => {});
+  }
 
   import('./App.tsx').then(({ default: App }) => {
     root.render(
