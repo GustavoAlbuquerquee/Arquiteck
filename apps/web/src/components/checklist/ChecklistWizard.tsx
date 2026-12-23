@@ -21,6 +21,8 @@ import { useUrlsAssinadas } from "@/lib/useUrlsAssinadas";
 import { useSearchParams } from "react-router-dom";
 import { formatarData } from "@/lib/date";
 import { useAuth } from "@/contexts/AuthContext";
+import { carregarEmpresa, type Empresa } from "@/lib/empresa";
+import { CabecalhoBriefing } from "./CabecalhoBriefing";
 import { useRascunhoVisita } from "@/lib/rascunhoVisita/useRascunhoVisita";
 import {
   AvisoRascunho,
@@ -72,6 +74,7 @@ export function ChecklistWizard() {
   const [arquivosOriginais, setArquivosOriginais] = useState<string[]>([]);
   const [assinaturaOriginal, setAssinaturaOriginal] = useState("");
   const pdfRef = useRef<HTMLDivElement>(null);
+  const [empresa, setEmpresa] = useState<Empresa | null>(null);
   // Trava síncrona contra duplo toque no "Salvar": o state `loading` só
   // muda depois da validação assíncrona, tarde demais para o segundo clique
   const salvandoRef = useRef(false);
@@ -519,6 +522,8 @@ export function ChecklistWizard() {
     if (!pdfRef.current || !savedData) return;
 
     try {
+      // Nome e logo da empresa no topo; a espera abaixo dá tempo de desenhar
+      if (!empresa) setEmpresa(await carregarEmpresa());
       await new Promise((resolve) => setTimeout(resolve, 1000));
 
       const opt: any = {
@@ -790,15 +795,7 @@ export function ChecklistWizard() {
           {/* tema-claro: papel branco e tinta escura mesmo com o app no modo escuro */}
           <div ref={pdfRef} className="tema-claro w-[190mm] bg-white p-1">
             <div className="space-y-6">
-              <div
-                className="text-center border-b-2 border-gray-300 pb-4"
-                style={{ pageBreakInside: "avoid" }}
-              >
-                <h1 className="text-3xl font-bold text-gray-900">Arquiteck</h1>
-                <p className="text-lg text-gray-600">
-                  Briefing de Primeira Visita
-                </p>
-              </div>
+              <CabecalhoBriefing empresa={empresa} />
 
               <div style={{ pageBreakInside: "avoid" }}>
                 <h2 className="text-xl font-bold text-gray-800 mb-3">
