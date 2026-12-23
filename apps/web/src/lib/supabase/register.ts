@@ -5,7 +5,8 @@ export async function registerUser(
   password: string,
   nomeCompleto: string,
   nomeFantasia: string,
-  cnpj: string
+  cnpj: string,
+  isca: string // campo escondido: vazio para gente, preenchido por robô
 ) {
   return invokeFunction('register-user', {
     email,
@@ -13,5 +14,6 @@ export async function registerUser(
     nome_completo: nomeCompleto,
     nome_fantasia: nomeFantasia,
     cnpj,
+    assunto: isca,
   });
 }

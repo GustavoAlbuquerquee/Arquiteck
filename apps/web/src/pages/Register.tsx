@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { cnpjValido, formatarCNPJ } from "@/lib/cnpj";
 import { registerUser } from "@/lib/supabase/register";
 import { supabase } from "@/lib/supabase";
 import { UserPlus, Mail, Lock, AlertCircle, CheckCircle, Building2, User } from "lucide-react";
@@ -12,26 +13,30 @@ export function Register() {
   const [nomeCompleto, setNomeCompleto] = useState("");
   const [nomeEmpresa, setNomeEmpresa] = useState("");
   const [cnpj, setCnpj] = useState("");
+  const [erroCnpj, setErroCnpj] = useState("");
+  const campoCnpj = useRef<HTMLInputElement>(null);
+  const [isca, setIsca] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
+  const avisos = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
-  const formatCNPJ = (value: string) => {
-    const numbers = value.replace(/\D/g, '');
-    if (numbers.length <= 14) {
-      return numbers
-        .replace(/(\d{2})(\d)/, '$1.$2')
-        .replace(/(\d{3})(\d)/, '$1.$2')
-        .replace(/(\d{3})(\d)/, '$1/$2')
-        .replace(/(\d{4})(\d)/, '$1-$2');
-    }
-    return value;
-  };
+  // No celular o botão fica longe do topo: sem isto o aviso aparece fora da tela
+  useEffect(() => {
+    if (error || success) avisos.current?.scrollIntoView({ block: "center" });
+  }, [error, success]);
 
   const handleCNPJChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatCNPJ(e.target.value);
-    setCnpj(formatted);
+    setCnpj(formatarCNPJ(e.target.value));
+    setErroCnpj("");
+  };
+
+  // Devolve se pode seguir; o servidor confere de novo
+  const conferirCnpj = () => {
+    const valido = cnpjValido(cnpj);
+    setErroCnpj(valido ? "" : "CNPJ inválido. Confira os números.");
+    return valido;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,6 +60,11 @@ export function Register() {
       return;
     }
 
+    if (!conferirCnpj()) {
+      campoCnpj.current?.focus();
+      return;
+    }
+
     if (password !== confirmPassword) {
       setError("As senhas não coincidem");
       return;
@@ -69,7 +79,7 @@ export function Register() {
 
     try {
       // Chamar Edge Function que cria tudo de uma vez
-      await registerUser(email, password, nomeCompleto, nomeEmpresa, cnpj);
+      await registerUser(email, password, nomeCompleto, nomeEmpresa, cnpj, isca);
 
       // Fazer login após registro
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -112,7 +122,7 @@ export function Register() {
         </p>
       }
     >
-      <div aria-live="polite" className="space-y-3">
+      <div ref={avisos} aria-live="polite" className="space-y-3">
         {/* Alerta de Erro */}
         {error && (
           <div className="alerta alerta-erro animate-fade-in">
@@ -154,6 +164,7 @@ export function Register() {
                 autoComplete="name"
                 value={nomeCompleto}
                 onChange={(e) => setNomeCompleto(e.target.value)}
+                maxLength={120}
                 className="field field-icon"
                 placeholder="Mariana Teixeira"
                 required
@@ -175,6 +186,7 @@ export function Register() {
                 autoComplete="organization"
                 value={nomeEmpresa}
                 onChange={(e) => setNomeEmpresa(e.target.value)}
+                maxLength={120}
                 className="field field-icon"
                 placeholder="Primor Móveis"
                 required
@@ -192,17 +204,27 @@ export function Register() {
               <Building2 aria-hidden="true" className="field-icon-slot" />
               <input
                 id="cadastro-cnpj"
+                ref={campoCnpj}
                 type="text"
-                inputMode="numeric"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
                 value={cnpj}
                 onChange={handleCNPJChange}
+                onBlur={() => cnpj && conferirCnpj()}
+                aria-invalid={!!erroCnpj}
+                aria-describedby="cadastro-cnpj-dica"
                 className="field field-icon font-mono tabular"
-                placeholder="12.345.678/0001-90"
-                maxLength={18}
+                placeholder="12.345.678/0001-95"
                 required
                 disabled={bloqueado}
               />
             </div>
+            {/* Dica e erro no mesmo lugar: se o erro empurrasse a página ao sair do
+                campo, o toque no botão "Criar conta" se perderia */}
+            <p id="cadastro-cnpj-dica" aria-live="polite" className={erroCnpj ? "field-error" : "field-hint"}>
+              {erroCnpj || "Números ou letras, com ou sem pontuação"}
+            </p>
           </div>
         </fieldset>
 
@@ -281,6 +303,25 @@ export function Register() {
             </div>
           </div>
         </fieldset>
+
+        {/* Campo-isca contra robôs: fora da tela, do teclado, do leitor de tela e
+            dos gerenciadores de senha. Se vier preenchido, o servidor recusa. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label htmlFor="cadastro-assunto">Não preencha este campo</label>
+          <input
+            id="cadastro-assunto"
+            name="assunto"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            data-1p-ignore
+            data-bwignore
+            data-lpignore="true"
+            data-form-type="other"
+            value={isca}
+            onChange={(e) => setIsca(e.target.value)}
+          />
+        </div>
 
         {/* Botão de Registro */}
         <button type="submit" disabled={bloqueado} className="btn btn-primary btn-lg w-full">
