@@ -230,7 +230,7 @@ export function FaixaJornada({
       <div className="mb-3 flex items-center gap-3">
         <h2
           id={`faixa-${id}`}
-          className="relative isolate overflow-hidden rounded-md bg-primor-madeira px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-primor-primary shadow-[inset_0_-2px_0_rgba(0,0,0,0.25)]"
+          className="relative isolate shrink-0 overflow-hidden rounded-md bg-primor-madeira px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-primor-primary shadow-[inset_0_-2px_0_rgba(0,0,0,0.25)]"
         >
           <VeioMadeira opacidade={0.22} semente={id === 'venda' ? 11 : 23} className="-z-10" />
           {rotulo}
