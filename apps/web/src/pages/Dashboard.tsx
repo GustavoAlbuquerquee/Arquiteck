@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { SemConexao } from '@/components/SemConexao';
 import { FolderOpen, Users, TrendingUp, Plus, ArrowRight } from 'lucide-react';
 import { Contador } from '@/components/marca/Contador';
 import { MedidorEtapa } from '@/components/marca/Etapas';
@@ -30,6 +31,7 @@ export function Dashboard() {
   const [projetosRecentes, setProjetosRecentes] = useState<ProjetoRecente[]>([]);
   const [projetosMes, setProjetosMes] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [falhou, setFalhou] = useState(false);
   const [nomeEmpresa, setNomeEmpresa] = useState('');
 
   useEffect(() => {
@@ -37,20 +39,23 @@ export function Dashboard() {
   }, [user]);
 
   const loadDashboardData = async () => {
+    setLoading(true);
+    setFalhou(false);
     try {
       // Buscar tenant_id e nome da empresa
-      const { data: profile } = await supabase
+      const { data: profile, error: erroPerfil } = await supabase
         .from('profiles')
         .select('tenant_id')
         .eq('id', user!.id)
         .maybeSingle();
 
+      if (erroPerfil) throw erroPerfil;
       if (!profile) return;
 
       const [
-        { count: countProjetos },
+        { count: countProjetos, error: erroProjetos },
         { count: countMembros },
-        { data: recentes },
+        { data: recentes, error: erroRecentes },
         { data: tenant },
       ] = await Promise.all([
         supabase.from('projects').select('*', { count: 'exact', head: true }),
@@ -66,6 +71,10 @@ export function Dashboard() {
           .eq('id', profile.tenant_id)
           .maybeSingle(),
       ]);
+
+      // Sem isto, uma falha de conexão aparecia como "0 projetos"
+      const erro = erroProjetos ?? erroRecentes;
+      if (erro) throw erro;
 
       // Projetos criados no mês atual
       const inicioMes = new Date();
@@ -83,6 +92,7 @@ export function Dashboard() {
       if (tenant?.nome_fantasia) setNomeEmpresa(tenant.nome_fantasia);
     } catch (err) {
       console.error('Erro ao carregar dashboard:', err);
+      setFalhou(true);
     } finally {
       setLoading(false);
     }
@@ -108,6 +118,8 @@ export function Dashboard() {
       </div>
     );
   }
+
+  if (falhou) return <SemConexao aoTentar={loadDashboardData} />;
 
   const metricas = [
     { rotulo: 'Total de projetos', valor: totalProjetos, icone: FolderOpen },

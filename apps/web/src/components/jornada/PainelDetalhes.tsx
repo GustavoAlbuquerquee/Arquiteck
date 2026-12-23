@@ -26,7 +26,7 @@ import {
   primeiroNomeDe,
   type PessoaEquipe,
 } from '@/lib/jornada/responsavel';
-import { carregarHistorico, type EventoJornada, type TipoContato } from '@/lib/jornada/dados';
+import { carregarHistorico, etapaAvisaCliente, type EventoJornada, type TipoContato } from '@/lib/jornada/dados';
 import { formatarData } from '@/lib/date';
 import { Dialogo } from './Dialogo';
 import { CLASSE_TOM, acaoDoCard, descreverRelogio, type CardModelo } from './CardJornada';
@@ -400,7 +400,7 @@ export function PainelDetalhes({
                   {ETAPAS.map((e, i) => (
                     <option key={e.id} value={e.id} disabled={e.id === p.status}>
                       {String(i + 1).padStart(2, '0')} · {e.rotulo}
-                      {e.id === p.status ? ' (atual)' : e.avisaCliente ? ' · avisa o cliente' : ''}
+                      {e.id === p.status ? ' (atual)' : etapaAvisaCliente(e.id) ? ' · avisa o cliente' : ''}
                     </option>
                   ))}
                 </select>

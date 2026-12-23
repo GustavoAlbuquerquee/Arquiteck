@@ -9,6 +9,7 @@ import {
   proximaAbertura,
   DIAS_ESFRIANDO,
 } from '@/lib/jornada/relogios';
+import { AVISO_AO_CLIENTE_LIGADO, etapaAvisaCliente } from '@/lib/jornada/dados';
 import type { Alerta, Metricas } from '@/lib/jornada/metricas';
 import { primeiroNome } from './ganchos';
 
@@ -228,7 +229,7 @@ export function LinhaMetricas({ metricas, legado }: { metricas: Metricas; legado
    Dica de uso
    ------------------------------------------------------------------ */
 
-const ETAPAS_QUE_AVISAM = ETAPAS.filter((e) => e.avisaCliente).map((e) => e.rotulo);
+const ETAPAS_QUE_AVISAM = ETAPAS.filter((e) => etapaAvisaCliente(e.id)).map((e) => e.rotulo);
 const listaNatural = (itens: string[]) =>
   itens.length > 1 ? `${itens.slice(0, -1).join(', ')} ou ${itens[itens.length - 1]}` : itens[0] ?? '';
 
@@ -253,10 +254,17 @@ export function DicaBoard({ aberta, onAlternar }: { aberta: boolean; onAlternar:
           setas ‹ › do card. Pelo teclado: foque a alça ⋮⋮, aperte espaço, escolha a etapa com as setas e aperte
           espaço de novo.
         </li>
-        <li>
-          Mover para {listaNatural(ETAPAS_QUE_AVISAM)} <strong className="font-semibold">avisa o cliente pelo
-          WhatsApp</strong>. Você tem 5 segundos para desfazer antes de o aviso sair.
-        </li>
+        {AVISO_AO_CLIENTE_LIGADO ? (
+          <li>
+            Mover para {listaNatural(ETAPAS_QUE_AVISAM)} <strong className="font-semibold">avisa o cliente pelo
+            WhatsApp</strong>. Você tem 5 segundos para desfazer antes de o aviso sair.
+          </li>
+        ) : (
+          <li>
+            Mover o card <strong className="font-semibold">não avisa o cliente</strong>. Se ele precisa saber da
+            mudança, mande a mensagem pelo WhatsApp da loja. Você tem 5 segundos para desfazer o movimento.
+          </li>
+        )}
         <li>
           <strong className="font-semibold">“Já respondi”, “Já cobrei retorno” e “Já retomei contato”</strong> só
           registram o que você já fez pelo seu WhatsApp ou telefone. <strong className="font-semibold">Eles não
