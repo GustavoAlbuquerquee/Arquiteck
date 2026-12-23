@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { User, Session, AuthChangeEvent, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { apagarRascunhosDoUsuario, limparRascunhosVencidos } from '@/lib/rascunhoVisita/banco';
 
 interface AuthContextType {
   user: User | null;
@@ -32,6 +33,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [semConexao, setSemConexao] = useState(false);
+
+  // Rascunhos têm dados de clientes: os vencidos saem do aparelho mesmo que o dono
+  // deles não volte a entrar
+  useEffect(() => {
+    limparRascunhosVencidos().catch(() => {});
+  }, []);
 
   useEffect(() => {
     // Mantém a mesma referência de `user` enquanto for o mesmo usuário, para que as
@@ -103,9 +110,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    const usuarioId = user?.id;
+    const { error } = await supabase.auth.signOut();
     // Remove o cache de respostas da API criado por versões anteriores do service worker
     await clearApiCache();
+    // Só na saída pedida pela pessoa: sessão que expira mantém o rascunho. Se a saída
+    // falhou (sem internet), ela continua na conta e o rascunho fica.
+    if (!error && usuarioId) {
+      await apagarRascunhosDoUsuario(usuarioId).catch((err) =>
+        console.error('Erro ao apagar o rascunho ao sair:', err),
+      );
+    }
   };
 
   return (

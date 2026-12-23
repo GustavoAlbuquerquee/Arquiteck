@@ -38,4 +38,4 @@ PGURL=postgres://postgres@localhost:5432/postgres ./supabase/tests/run.sh
 - A data da visita continua gravada em `projects.data_prevista_instalacao` (a coluna não foi renomeada
   quando o campo do formulário mudou).
 - No passo 2, só nome e profundidade dos móveis mostram mensagem de erro no próprio campo.
-- Não há rascunho salvo: se o Android recarregar a página ao abrir a câmera, o preenchimento se perde.
+- ~~Não há rascunho salvo~~: a visita nova agora fica guardada no aparelho enquanto é preenchida (`apps/web/src/lib/rascunhoVisita`). A edição de um briefing existente ainda não tem rascunho.
