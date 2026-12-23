@@ -255,9 +255,15 @@ export async function definirResponsavel(projectId: string, profileId: string | 
 
 const N8N_WEBHOOK_URL = import.meta.env.VITE_N8N_WEBHOOK_URL as string | undefined;
 
+/**
+ * O aviso automático ao cliente só existe com o webhook configurado. Sem ele,
+ * a tela não pode prometer que o cliente será avisado.
+ */
+export const AVISO_AO_CLIENTE_LIGADO = Boolean(N8N_WEBHOOK_URL);
+
 /** Etapas em que mover o card avisa o cliente pelo WhatsApp */
 export function etapaAvisaCliente(etapa: Etapa) {
-  return Boolean(definicaoEtapa(etapa)?.avisaCliente);
+  return AVISO_AO_CLIENTE_LIGADO && Boolean(definicaoEtapa(etapa)?.avisaCliente);
 }
 
 export function podeAvisarCliente(projeto: ProjetoJornada) {

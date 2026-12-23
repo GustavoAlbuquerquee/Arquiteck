@@ -81,7 +81,7 @@ export function InstallPWA() {
           <div className="flex-1">
             <h3 className="font-display text-lg font-semibold">Instalar o Arquiteck</h3>
             <p className="mb-3 mt-0.5 text-sm text-white/80">
-              Instale o app no seu dispositivo para acesso rápido e uso offline
+              Abra direto da tela inicial, como um aplicativo. Precisa de internet para ver e salvar os dados.
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={handleInstallClick} className="btn btn-primary btn-sm flex-1">
