@@ -12,6 +12,7 @@ import {
   Loader2,
   MessageCircle,
   Snowflake,
+  UserRoundX,
 } from 'lucide-react';
 import { etapaVizinha, rotuloEtapa, type Etapa } from '@/lib/jornada/etapas';
 import {
@@ -21,8 +22,10 @@ import {
   type Situacao,
 } from '@/lib/jornada/relogios';
 import type { ProjetoJornada, TipoContato } from '@/lib/jornada/dados';
+import { pedeResponsavel, type PessoaEquipe } from '@/lib/jornada/responsavel';
 import { formatarData } from '@/lib/date';
 import { inicial } from './ganchos';
+import { AvatarResponsavel } from './AvatarResponsavel';
 
 /**
  * Card estreito (coluna apertada no tablet ou na execução): o avatar sai para
@@ -42,6 +45,11 @@ export interface CardModelo {
   ultimaMensagem: string | null;
   toquesFollowup: number;
   peso: number;
+  /**
+   * Responsável pelo cliente. null = sem responsável; ausente = recurso
+   * escondido (banco sem a migração) ou equipe ainda carregando.
+   */
+  responsavel?: PessoaEquipe | null;
 }
 
 export type Tom = 'atrasado' | 'prazo' | 'atencao' | 'neutro' | 'feito';
@@ -247,6 +255,9 @@ export const CardJornada = forwardRef<HTMLElement, PropsCard & Omit<HTMLAttribut
             <p className={`truncate text-sm ${ambiente ? 'text-primor-muted' : 'italic text-primor-placeholder'}`}>
               {ambiente ?? 'Ambiente a definir'}
             </p>
+            {modelo.responsavel !== undefined && (
+              <MarcaResponsavel pessoa={modelo.responsavel} destaque={pedeResponsavel(situacao)} />
+            )}
           </div>
 
           {/* Alça de arraste: ativa o arraste por teclado (espaço/Enter) */}
@@ -347,6 +358,43 @@ export const CardJornada = forwardRef<HTMLElement, PropsCard & Omit<HTMLAttribut
     );
   },
 );
+
+/**
+ * Responsável no card: iniciais + nome curto. Sem ninguém, um aviso discreto,
+ * que ganha o tom de atenção quando o cliente espera resposta ou algo atrasou.
+ */
+function MarcaResponsavel({ pessoa, destaque }: { pessoa: PessoaEquipe | null; destaque: boolean }) {
+  if (pessoa) {
+    return (
+      <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs">
+        <AvatarResponsavel pessoa={pessoa} />
+        <span className="sr-only">Responsável: {pessoa.nome}</span>
+        {/* Nome inteiro no hover; o leitor de tela já leu o texto acima */}
+        <span aria-hidden="true" title={`Responsável: ${pessoa.nome}`} className="truncate font-medium text-primor-secondary">
+          {pessoa.curto}
+        </span>
+      </p>
+    );
+  }
+  if (destaque) {
+    return (
+      <p className="mt-1">
+        <span
+          className={`inline-flex min-h-[22px] items-center gap-1 rounded px-1.5 text-xs font-semibold ring-1 ring-inset ring-primor-primary/60 ${CLASSE_TOM.atencao.chip}`}
+        >
+          <UserRoundX aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primor-primary-ink" />
+          Sem responsável
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p className="mt-1 flex items-center gap-1.5 text-xs italic text-primor-muted">
+      <AvatarResponsavel pessoa={null} />
+      Sem responsável
+    </p>
+  );
+}
 
 function BotaoMover({
   direcao,

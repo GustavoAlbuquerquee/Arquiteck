@@ -43,12 +43,22 @@ export function useMenosMovimento(): boolean {
   return reduzir;
 }
 
-/** Preferência simples guardada no aparelho (aba, densidade). Falha em silêncio. */
-export function usePreferencia<T extends string>(chave: string, padrao: T, validos: readonly T[]) {
+/**
+ * Preferência simples guardada no aparelho (aba, densidade, filtro). Falha em silêncio.
+ * @param validos lista fechada, ou função que valida o valor salvo (null = inválido)
+ */
+export function usePreferencia<T extends string>(
+  chave: string,
+  padrao: T,
+  validos: readonly T[] | ((salvo: string) => T | null),
+) {
   const [valor, setValor] = useState<T>(() => {
     try {
-      const salvo = localStorage.getItem(chave) as T | null;
-      if (salvo && validos.includes(salvo)) return salvo;
+      const salvo = localStorage.getItem(chave);
+      if (salvo !== null) {
+        const ok = typeof validos === 'function' ? validos(salvo) : validos.includes(salvo as T) ? (salvo as T) : null;
+        if (ok) return ok;
+      }
     } catch {
       // sem storage: fica no padrão
     }

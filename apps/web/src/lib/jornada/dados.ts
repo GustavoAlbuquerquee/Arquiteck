@@ -4,6 +4,7 @@
  */
 import { supabase } from '@/lib/supabase';
 import { calcularProximoFollowup, type DadosRelogio } from './relogios';
+import { ordenarEquipe, type MembroEquipe } from './responsavel';
 import { definicaoEtapa, rotuloEtapa, type Etapa } from './etapas';
 
 export interface ProjetoJornada extends DadosRelogio {
@@ -11,6 +12,8 @@ export interface ProjetoJornada extends DadosRelogio {
   status: Etapa;
   titulo_ambiente: string | null;
   clients: { nome: string; telefone: string | null } | null;
+  /** Perfil da equipe responsável pelo cliente; null = sem responsável */
+  responsavel_id: string | null;
 }
 
 export type TipoEvento =
@@ -21,7 +24,9 @@ export type TipoEvento =
   | 'resposta'
   | 'followup'
   | 'retomada'
-  | 'nota';
+  | 'nota'
+  /** Troca de responsável (gatilho do banco); mensagem = nome do novo ou "Sem responsável" */
+  | 'responsavel';
 
 /** Contatos que a equipe registra pelo board. Nenhum deles manda nada ao cliente. */
 export type TipoContato = 'resposta' | 'followup' | 'retomada' | 'contato_cliente' | 'mensagem' | 'nota';
@@ -50,6 +55,11 @@ export interface DadosBoard {
   projetos: ProjetoJornada[];
   eventos: EventoJornada[];
   /**
+   * true quando o banco ainda não tem a coluna responsavel_id (migração
+   * 20261111120000): o board esconde o responsável. No legado também fica escondido.
+   */
+  semResponsavel?: boolean;
+  /**
    * true quando o banco ainda não tem a migração 20261016120000: o board
    * mostra as etapas, mas sem relógios de contato, histórico e novo contato.
    */
@@ -68,10 +78,16 @@ function faltaMigracao(erro: { code?: string; message?: string } | null) {
 }
 
 export async function carregarBoard(): Promise<DadosBoard> {
-  const completo = await supabase
-    .from('projects')
-    .select(`${CAMPOS_BASE}, ${CAMPOS_JORNADA}`)
-    .order('created_at', { ascending: false });
+  // Primeiro com o responsável (migração 20261111120000). Sem a coluna, relê
+  // sem ela: o board continua igual, só sem o responsável.
+  const lerProjetos = (campos: string) =>
+    supabase.from('projects').select(campos).order('created_at', { ascending: false });
+  let semResponsavel = false;
+  let completo = await lerProjetos(`${CAMPOS_BASE}, ${CAMPOS_JORNADA}, responsavel_id`);
+  if (completo.error && faltaMigracao(completo.error)) {
+    semResponsavel = true;
+    completo = await lerProjetos(`${CAMPOS_BASE}, ${CAMPOS_JORNADA}`);
+  }
 
   if (completo.error && !faltaMigracao(completo.error)) throw completo.error;
 
@@ -92,6 +108,7 @@ export async function carregarBoard(): Promise<DadosBoard> {
       ultimo_contato_cliente_at: null,
       ultimo_contato_nosso_at: null,
       proximo_followup_at: null,
+      responsavel_id: null,
     }));
     return { projetos, eventos: [], legado: true };
   }
@@ -107,9 +124,11 @@ export async function carregarBoard(): Promise<DadosBoard> {
 
   const projetos = ((completo.data ?? []) as unknown as ProjetoJornada[]).map((p) => ({
     ...p,
+    responsavel_id: p.responsavel_id ?? null,
     status: (p.status ?? 'orcamento') as Etapa,
   }));
   return {
+    semResponsavel,
     projetos,
     eventos: ((eventos.data ?? []) as EventoJornada[]).slice().reverse(),
     legado: Boolean(eventos.error),
@@ -207,6 +226,31 @@ export async function criarLead(nome: string, telefone: string, observacao: stri
   });
   if (error) throw error;
   return data as string;
+}
+
+/** Equipe do tenant (a RLS de profiles só devolve a própria empresa), por nome */
+export async function carregarEquipe(): Promise<MembroEquipe[]> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, nome_completo')
+    .order('nome_completo', { ascending: true });
+  if (error) throw error;
+  return ordenarEquipe(data ?? []);
+}
+
+/**
+ * Troca o responsável do card (null = sem responsável). O banco confere que a
+ * pessoa é da mesma empresa e grava o evento 'responsavel' no histórico.
+ */
+export async function definirResponsavel(projectId: string, profileId: string | null): Promise<void> {
+  const { data, error } = await supabase
+    .from('projects')
+    .update({ responsavel_id: profileId })
+    .eq('id', projectId)
+    .select('id');
+  if (error) throw error;
+  // A RLS esconde projetos de outro tenant: o UPDATE passa sem alterar nada
+  if (!data?.length) throw new Error('Card não encontrado ou sem permissão.');
 }
 
 const N8N_WEBHOOK_URL = import.meta.env.VITE_N8N_WEBHOOK_URL as string | undefined;

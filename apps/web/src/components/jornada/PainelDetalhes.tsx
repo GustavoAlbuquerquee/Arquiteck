@@ -16,14 +16,22 @@ import {
   Send,
   Snowflake,
   StickyNote,
+  UserRoundPen,
   X,
 } from 'lucide-react';
 import { ETAPAS, rotuloEtapa, type Etapa } from '@/lib/jornada/etapas';
+import {
+  TEXTO_SEM_RESPONSAVEL,
+  nomeDeExibicao,
+  primeiroNomeDe,
+  type PessoaEquipe,
+} from '@/lib/jornada/responsavel';
 import { carregarHistorico, type EventoJornada, type TipoContato } from '@/lib/jornada/dados';
 import { formatarData } from '@/lib/date';
 import { Dialogo } from './Dialogo';
 import { CLASSE_TOM, acaoDoCard, descreverRelogio, type CardModelo } from './CardJornada';
 import { inicial } from './ganchos';
+import { AvatarResponsavel } from './AvatarResponsavel';
 
 const DESCRICAO_EVENTO: Record<string, { texto: string; icone: typeof Check }> = {
   criado: { texto: 'Card criado', icone: Plus },
@@ -34,6 +42,7 @@ const DESCRICAO_EVENTO: Record<string, { texto: string; icone: typeof Check }> =
   followup: { texto: 'Equipe cobrou retorno do orçamento', icone: Send },
   retomada: { texto: 'Equipe retomou o contato', icone: RotateCcw },
   nota: { texto: 'Anotação', icone: StickyNote },
+  responsavel: { texto: 'Responsável', icone: UserRoundPen },
 };
 
 const ORIGEM: Record<string, string> = { whatsapp: 'WhatsApp', ia: 'Assistente' };
@@ -50,6 +59,15 @@ function linkWhatsApp(telefone: string) {
   return `https://wa.me/${digitos.length <= 11 ? `55${digitos}` : digitos}`;
 }
 
+/** "Responsável: Ana Souza · por Gustavo" ou "Ficou sem responsável · por Gustavo" */
+function textoResponsavel(ev: EventoJornada) {
+  const quem =
+    ev.mensagem && ev.mensagem !== TEXTO_SEM_RESPONSAVEL
+      ? `Responsável: ${nomeDeExibicao(ev.mensagem)}`
+      : 'Ficou sem responsável';
+  return ev.profiles?.nome_completo ? `${quem} · por ${primeiroNomeDe(ev.profiles.nome_completo)}` : quem;
+}
+
 export function PainelDetalhes({
   modelo,
   agora,
@@ -60,6 +78,9 @@ export function PainelDetalhes({
   onFechar,
   onAcao,
   onMover,
+  mostrarResponsavel = false,
+  equipe = null,
+  onResponsavel,
 }: {
   modelo: CardModelo | null;
   agora: Date;
@@ -71,11 +92,18 @@ export function PainelDetalhes({
   onFechar: () => void;
   onAcao: (tipo: TipoContato, mensagem?: string | null) => Promise<boolean>;
   onMover: (para: Etapa) => void;
+  /** false enquanto o banco não tem a coluna responsavel_id */
+  mostrarResponsavel?: boolean;
+  /** Equipe do tenant; null enquanto carrega */
+  equipe?: PessoaEquipe[] | null;
+  /** Troca o responsável (otimista na página); false se não gravou */
+  onResponsavel?: (profileId: string | null) => Promise<boolean>;
 }) {
   const tituloId = useId();
   const fecharRef = useRef<HTMLButtonElement>(null);
   const [eventos, setEventos] = useState<EventoJornada[] | null>(null);
   const [erroEventos, setErroEventos] = useState(false);
+  const [erroResponsavel, setErroResponsavel] = useState(false);
   const [texto, setTexto] = useState('');
   const [tipoTexto, setTipoTexto] = useState<'mensagem' | 'nota'>('mensagem');
   const [destino, setDestino] = useState<Etapa | ''>('');
@@ -84,6 +112,7 @@ export function PainelDetalhes({
   useEffect(() => {
     setTexto('');
     setDestino('');
+    setErroResponsavel(false);
   }, [projetoId]);
 
   useEffect(() => {
@@ -177,6 +206,44 @@ export function PainelDetalhes({
                 Briefing no Histórico
               </Link>
             </div>
+
+            {/* Quem cuida deste cliente */}
+            {mostrarResponsavel && onResponsavel && (
+              <div className="mt-4">
+                <label htmlFor={`${tituloId}-responsavel`} className="etiqueta">
+                  Responsável
+                </label>
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  <AvatarResponsavel pessoa={modelo.responsavel ?? null} grande />
+                  <select
+                    id={`${tituloId}-responsavel`}
+                    value={p.responsavel_id ?? ''}
+                    disabled={ocupado || equipe === null}
+                    aria-describedby={erroResponsavel ? `${tituloId}-erro-responsavel` : undefined}
+                    onChange={async (e) => {
+                      setErroResponsavel(false);
+                      if (!(await onResponsavel(e.target.value || null))) setErroResponsavel(true);
+                    }}
+                    className="field min-w-0 flex-1"
+                  >
+                    <option value="">{TEXTO_SEM_RESPONSAVEL}</option>
+                    {equipe?.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.nome}
+                      </option>
+                    ))}
+                    {p.responsavel_id && !equipe?.some((m) => m.id === p.responsavel_id) && (
+                      <option value={p.responsavel_id}>{equipe === null ? 'Carregando a equipe…' : 'Alguém da equipe'}</option>
+                    )}
+                  </select>
+                </div>
+                {erroResponsavel && (
+                  <p id={`${tituloId}-erro-responsavel`} role="alert" className="alerta alerta-erro mt-2">
+                    Não foi possível trocar o responsável. Confira a conexão e tente de novo.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
@@ -374,7 +441,9 @@ export function PainelDetalhes({
                         ? `${rotuloEtapa(ev.de_etapa)} → ${rotuloEtapa(ev.para_etapa)}`
                         : ev.tipo === 'criado'
                           ? `Card criado em ${rotuloEtapa(ev.para_etapa)}`
-                          : desc.texto;
+                          : ev.tipo === 'responsavel'
+                            ? textoResponsavel(ev)
+                            : desc.texto;
                     return (
                       <li key={ev.id} className="relative flex gap-3">
                         <span
@@ -396,14 +465,15 @@ export function PainelDetalhes({
                               </span>
                             )}
                           </p>
-                          {ev.mensagem && (
+                          {ev.mensagem && ev.tipo !== 'responsavel' && (
                             <p className="mt-1 whitespace-pre-line break-words rounded-md border-l-2 border-primor-line bg-primor-surface px-2.5 py-1.5 text-sm text-primor-secondary">
                               {ev.mensagem}
                             </p>
                           )}
                           <p className="mt-0.5 font-mono text-xs text-primor-muted tabular">
                             {quando(ev.created_at)}
-                            {ev.profiles?.nome_completo ? ` · ${ev.profiles.nome_completo}` : ''}
+                            {/* Na troca de responsável, quem trocou já está no texto ("· por ...") */}
+                            {ev.profiles?.nome_completo && ev.tipo !== 'responsavel' ? ` · ${ev.profiles.nome_completo}` : ''}
                           </p>
                         </div>
                       </li>

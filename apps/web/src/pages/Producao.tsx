@@ -19,7 +19,7 @@ import {
   type KeyboardCoordinateGetter,
   type UniqueIdentifier,
 } from '@dnd-kit/core';
-import { RefreshCw, Rows3, Search, UserPlus, X } from 'lucide-react';
+import { RefreshCw, Rows3, Search, UserPlus, UsersRound, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   ETAPAS,
@@ -38,10 +38,23 @@ import {
   situacaoDoCard,
   type Situacao,
 } from '@/lib/jornada/relogios';
+import {
+  CHAVE_FILTRO_RESPONSAVEL,
+  ehFiltroDePessoa,
+  filtroResponsavelEfetivo,
+  normalizarFiltroResponsavel,
+  passaFiltroResponsavel,
+  pessoaDesconhecida,
+  prepararEquipe,
+  type FiltroResponsavel,
+  type MembroEquipe,
+} from '@/lib/jornada/responsavel';
 import { alertaPrincipal, calcularMetricas, type CardParaMetrica } from '@/lib/jornada/metricas';
 import {
   carregarBoard,
+  carregarEquipe,
   criarLead,
+  definirResponsavel,
   etapaAvisaCliente,
   gravarEtapa,
   notificarMudancaDeEtapa,
@@ -168,6 +181,14 @@ export function Producao() {
     ['aberta', 'fechada'],
   );
   const compacto = densidade === 'compacto';
+  // Responsável: equipe do tenant (null enquanto carrega) e o filtro lembrado no aparelho
+  const [equipeBruta, setEquipeBruta] = useState<MembroEquipe[] | null>(null);
+  const [semResponsavel, setSemResponsavel] = useState(false);
+  const [filtroResp, setFiltroResp] = usePreferencia<FiltroResponsavel>(
+    CHAVE_FILTRO_RESPONSAVEL,
+    'todos',
+    normalizarFiltroResponsavel,
+  );
 
   // Refs para os callbacks assíncronos lerem o estado atual
   const pendenteRef = useRef<{ mov: MovimentoPendente; anterior: ProjetoJornada } | null>(null);
@@ -190,6 +211,7 @@ export function Producao() {
       setEventos(dados.eventos);
       setLegado(dados.legado);
       setErroCarga(null);
+      setSemResponsavel(dados.legado || Boolean(dados.semResponsavel));
     } catch (err) {
       console.error('Erro ao carregar projetos:', err);
       if (!silencioso) setErroCarga('Não foi possível carregar a jornada. Confira a conexão e tente de novo.');
@@ -197,6 +219,24 @@ export function Producao() {
       setLoading(false);
     }
   }, []);
+
+  // Equipe para o responsável (card, filtro e painel). Sem ela, o card mostra
+  // "Alguém da equipe" e o filtro fica só com Meus clientes / Sem responsável.
+  useEffect(() => {
+    if (!user) return;
+    let ativo = true;
+    carregarEquipe()
+      .then((lista) => ativo && setEquipeBruta(lista))
+      .catch((err) => {
+        console.error('Erro ao carregar a equipe:', err);
+        if (ativo) setEquipeBruta([]);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [user]);
+  const equipe = useMemo(() => (equipeBruta ? prepararEquipe(equipeBruta) : null), [equipeBruta]);
+  const pessoas = useMemo(() => new Map((equipe ?? []).map((m) => [m.id, m])), [equipe]);
 
   useEffect(() => {
     if (user) carregar();
@@ -255,9 +295,16 @@ export function Producao() {
           ultimaMensagem: ultimaMensagem.get(p.id) ?? null,
           toquesFollowup: toques,
           peso: pesoUrgencia(situacao, esfriando, agora),
+          // Escondido sem a migração e enquanto a equipe carrega (evita "Sem responsável" piscando)
+          responsavel:
+            semResponsavel || equipe === null
+              ? undefined
+              : p.responsavel_id
+                ? pessoas.get(p.responsavel_id) ?? pessoaDesconhecida(p.responsavel_id)
+                : null,
         };
       }),
-    [projetos, agora, legado, toquesFollowup, ultimaMensagem],
+    [projetos, agora, legado, toquesFollowup, ultimaMensagem, semResponsavel, equipe, pessoas],
   );
 
   const porId = useMemo(() => new Map(modelos.map((m) => [m.projeto.id, m])), [modelos]);
@@ -286,16 +333,35 @@ export function Producao() {
     contagem[m.projeto.status] = (contagem[m.projeto.status] ?? 0) + 1;
     if (atrasado(m)) atrasadosPorEtapa[m.projeto.status] = (atrasadosPorEtapa[m.projeto.status] ?? 0) + 1;
   }
-  const quantFiltro = {
-    responder: modelos.filter((m) => m.situacao.tipo === 'responder').length,
-    atrasados: modelos.filter(atrasado).length,
-    esfriando: modelos.filter((m) => m.esfriando !== null).length,
-  };
-
   /* ---------------- Filtros ---------------- */
 
+  // Responsável recorta o board inteiro: os números dos filtros rápidos já
+  // contam só os clientes de quem foi escolhido
+  const meuId = user?.id ?? null;
+  const filtroRespAtivo: FiltroResponsavel = semResponsavel ? 'todos' : filtroResponsavelEfetivo(filtroResp, equipe);
+  const noEscopo =
+    filtroRespAtivo === 'todos'
+      ? modelos
+      : modelos.filter((m) => passaFiltroResponsavel(m.projeto.responsavel_id, filtroRespAtivo, meuId));
+  const contagemResp = useMemo(() => {
+    const porPessoa = new Map<string, number>();
+    let sem = 0;
+    for (const m of modelos) {
+      const id = m.projeto.responsavel_id;
+      if (id) porPessoa.set(id, (porPessoa.get(id) ?? 0) + 1);
+      else sem++;
+    }
+    return { porPessoa, sem };
+  }, [modelos]);
+
+  const quantFiltro = {
+    responder: noEscopo.filter((m) => m.situacao.tipo === 'responder').length,
+    atrasados: noEscopo.filter(atrasado).length,
+    esfriando: noEscopo.filter((m) => m.esfriando !== null).length,
+  };
+
   const termo = normalizar(busca.trim());
-  const visiveis = modelos.filter((m) => {
+  const visiveis = noEscopo.filter((m) => {
     if (termo) {
       const alvo = normalizar(
         `${m.projeto.clients?.nome ?? ''} ${m.projeto.titulo_ambiente ?? ''} ${m.projeto.clients?.telefone ?? ''}`,
@@ -307,7 +373,7 @@ export function Producao() {
     if (filtro === 'esfriando') return m.esfriando !== null;
     return true;
   });
-  const filtrando = Boolean(termo) || filtro !== 'todos';
+  const filtrando = Boolean(termo) || filtro !== 'todos' || filtroRespAtivo !== 'todos';
 
   const colunas = useMemo(() => {
     const mapa = new Map<Etapa, CardModelo[]>(ORDEM_ETAPAS.map((e) => [e, []]));
@@ -457,6 +523,32 @@ export function Producao() {
     }
   };
 
+  /* ---------------- Responsável (otimista, volta se falhar) ---------------- */
+
+  const trocarResponsavel = async (projeto: ProjetoJornada, profileId: string | null) => {
+    if (semResponsavel || updating.includes(projeto.id)) return false;
+    const anterior = projeto.responsavel_id ?? null;
+    if (anterior === profileId) return true;
+    const aplicar = (id: string | null) =>
+      setProjetos((prev) => prev.map((p) => (p.id === projeto.id ? { ...p, responsavel_id: id } : p)));
+    setUpdating((u) => [...u, projeto.id]);
+    aplicar(profileId);
+    try {
+      await definirResponsavel(projeto.id, profileId);
+      // O banco grava o evento 'responsavel': recarrega a linha do tempo do painel
+      setVersaoEventos((v) => v + 1);
+      const quem = profileId ? pessoas.get(profileId)?.curto ?? 'alguém da equipe' : null;
+      setMensagem(quem ? `${nomeDe(projeto)} agora está com ${quem}.` : `${nomeDe(projeto)} ficou sem responsável.`);
+      return true;
+    } catch (err) {
+      console.error('Erro ao trocar o responsável:', err);
+      aplicar(anterior);
+      return false;
+    } finally {
+      setUpdating((u) => u.filter((id) => id !== projeto.id));
+    }
+  };
+
   /* ---------------- Navegação ---------------- */
 
   const irPara = (etapa: Etapa) => {
@@ -477,6 +569,8 @@ export function Producao() {
     setNovoAberto(false);
     setFiltro('todos');
     setBusca('');
+    // Quem cria vira o responsável: só limpa o filtro se ele esconderia o card novo
+    if (!passaFiltroResponsavel(meuId, filtroRespAtivo, meuId)) setFiltroResp('todos');
     await carregar(true);
     setMensagem(`Novo contato criado: ${dados.nome}, em Novo contato.`);
     irPara('novo_contato');
@@ -557,10 +651,12 @@ export function Producao() {
   const selecionadoModelo = selecionado ? porId.get(selecionado) ?? null : null;
   const arrastando = arrastandoId ? porId.get(arrastandoId) ?? null : null;
   const faixasVisiveis = FAIXAS.filter((f) => faixa === 'tudo' || f.id === faixa);
+  // Quem cuida do caso mais grave da faixa de alerta (undefined = recurso escondido)
+  const responsavelDoAlerta = alerta ? porId.get(alerta.pior.id)?.responsavel : undefined;
   const ocultas = new Set<Etapa>(ETAPAS.filter((e) => faixa !== 'tudo' && e.faixa !== faixa).map((e) => e.id));
 
   const chips: { id: FiltroRapido; rotulo: string; n?: number }[] = [
-    { id: 'todos', rotulo: 'Todos', n: modelos.length },
+    { id: 'todos', rotulo: 'Todos', n: noEscopo.length },
     { id: 'responder', rotulo: 'Precisa responder', n: quantFiltro.responder },
     { id: 'atrasados', rotulo: 'Atrasados', n: quantFiltro.atrasados },
     { id: 'esfriando', rotulo: 'Esfriando', n: quantFiltro.esfriando },
@@ -613,6 +709,7 @@ export function Producao() {
           alerta={alerta}
           temCards={modelos.length > 0}
           legado={legado}
+          responsavel={responsavelDoAlerta === undefined ? undefined : responsavelDoAlerta?.curto ?? null}
           onAbrir={(id) => setSelecionado(id)}
         />
         <LinhaMetricas metricas={metricas} legado={legado} />
@@ -622,23 +719,59 @@ export function Producao() {
       <div className="entrada space-y-4" style={{ ['--i' as string]: 2 }}>
         <MiniMapa contagem={contagem} atrasados={atrasadosPorEtapa} ocultas={ocultas} onIr={irPara} />
 
-        {/* Busca, filtros rápidos, faixa e densidade */}
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
-          <div className="relative xl:w-64">
-            <Search aria-hidden="true" className="field-icon-slot" />
-            <label htmlFor="busca-jornada" className="sr-only">
-              Buscar cliente, ambiente ou telefone
-            </label>
-            <input
-              id="busca-jornada"
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar cliente…"
-              className="field field-icon"
-            />
+        {/* Busca, responsável, filtros rápidos, faixa e densidade. No desktop
+            largo, com o responsável, faixa e densidade descem para uma linha
+            própria para os filtros rápidos não ficarem espremidos. */}
+        <div className="flex flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-center">
+          <div className="flex flex-col gap-3 sm:flex-row xl:contents">
+            <div className="relative sm:min-w-0 sm:flex-1 xl:w-64 xl:flex-none">
+              <Search aria-hidden="true" className="field-icon-slot" />
+              <label htmlFor="busca-jornada" className="sr-only">
+                Buscar cliente, ambiente ou telefone
+              </label>
+              <input
+                id="busca-jornada"
+                type="search"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar cliente…"
+                className="field field-icon"
+              />
+            </div>
+            {!semResponsavel && (
+              <div className="relative sm:w-72 sm:shrink-0">
+                <UsersRound aria-hidden="true" className="field-icon-slot" />
+                <label htmlFor="filtro-responsavel" className="sr-only">
+                  Filtrar por responsável
+                </label>
+                <select
+                  id="filtro-responsavel"
+                  value={filtroRespAtivo}
+                  onChange={(e) => setFiltroResp(normalizarFiltroResponsavel(e.target.value))}
+                  className={`field field-icon ${
+                    filtroRespAtivo !== 'todos' ? 'border-primor-secondary bg-primor-realce font-medium' : ''
+                  }`}
+                >
+                  <option value="todos">Todos os responsáveis</option>
+                  <option value="meus">Meus clientes ({contagemResp.porPessoa.get(meuId ?? '') ?? 0})</option>
+                  <option value="sem">Sem responsável ({contagemResp.sem})</option>
+                  {equipe && equipe.length > 0 && (
+                    <optgroup label="Equipe">
+                      {equipe.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.nome} ({contagemResp.porPessoa.get(m.id) ?? 0})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {equipe === null && ehFiltroDePessoa(filtroRespAtivo) && (
+                    <option value={filtroRespAtivo}>Carregando a equipe…</option>
+                  )}
+                </select>
+              </div>
+            )}
           </div>
-          <div role="group" aria-label="Filtro rápido" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:pb-0">
+          <div role="group" aria-label="Filtro rápido" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:pb-0 xl:min-w-0 xl:flex-1">
             {chips.map((c) => {
               const ativo = filtro === c.id;
               return (
@@ -661,7 +794,7 @@ export function Producao() {
               );
             })}
           </div>
-          <div className="flex items-center gap-2 xl:ml-auto">
+          <div className={`flex items-center gap-2 xl:ml-auto ${semResponsavel ? '' : 'xl:basis-full xl:justify-end'}`}>
             <div role="group" aria-label="Faixas da jornada" className="flex flex-1 overflow-hidden rounded-lg border border-primor-line bg-primor-surface sm:flex-none">
               {(
                 [
@@ -713,6 +846,7 @@ export function Producao() {
               onClick={() => {
                 setFiltro('todos');
                 setBusca('');
+                setFiltroResp('todos');
               }}
               className="btn btn-quiet btn-sm text-primor-primary-ink"
             >
@@ -843,6 +977,11 @@ export function Producao() {
           setSelecionado(null);
           mover(projeto, para);
         }}
+        mostrarResponsavel={!semResponsavel}
+        equipe={equipe}
+        onResponsavel={(id) =>
+          selecionadoModelo ? trocarResponsavel(selecionadoModelo.projeto, id) : Promise.resolve(false)
+        }
       />
 
       <NovoContato aberto={novoAberto} onFechar={() => setNovoAberto(false)} onCriar={criar} />
